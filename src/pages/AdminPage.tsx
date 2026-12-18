@@ -1,0 +1,1707 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Ban,
+  CheckCircle2,
+  Database,
+  Dices,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
+  LayoutDashboard,
+  Lock,
+  LogIn,
+  LogOut,
+  Plus,
+  ReceiptText,
+  RefreshCw,
+  Rocket,
+  Save,
+  Search,
+  Settings2,
+  ShieldCheck,
+  Sliders,
+  Trash2,
+  Users,
+  Wallet,
+  XCircle,
+} from 'lucide-react';
+import { usePlatform } from '../context/PlatformContext';
+import { apiRequest, setAdminBearerToken } from '../services/apiClient';
+import { getColorsForNumber, getPeriodId, getRemainingSeconds, getSizeForNumber } from '../services/gameService';
+import {
+  AdminOverviewPayload,
+  AdminUserRecord,
+  HomeBannerItem,
+  SiteSettings,
+} from '../types/admin';
+import { DemoBet, TransactionRecord, WinGoMode } from '../types/platform';
+
+type AdminTab = 'overview' | 'wingo' | 'users' | 'banners' | 'site' | 'logs';
+
+const WINGO_MODES: { mode: WinGoMode; label: string }[] = [
+  { mode: WinGoMode.SEC_30, label: 'WinGo 30s' },
+  { mode: WinGoMode.MIN_1, label: 'WinGo 1m' },
+  { mode: WinGoMode.MIN_3, label: 'WinGo 3m' },
+  { mode: WinGoMode.MIN_5, label: 'WinGo 5m' },
+];
+
+function getBallStyle(num: number): string {
+  if (num === 0) return 'from-rose-500 via-fuchsia-600 to-purple-700';
+  if (num === 5) return 'from-emerald-500 via-teal-500 to-purple-700';
+  if ([1, 3, 7, 9].includes(num)) return 'from-emerald-400 to-emerald-700';
+  return 'from-rose-500 to-red-700';
+}
+
+export const AdminPage: React.FC = () => {
+  const navigate = useNavigate();
+  const { applyImpersonatedUser, showToast } = usePlatform();
+
+  // Auth state
+  const [statusLoading, setStatusLoading] = useState(true);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [usingEnvPasscode, setUsingEnvPasscode] = useState(false);
+  const [passwordInput, setPasswordInput] = useState('');
+  const [confirmInput, setConfirmInput] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+
+  // Dashboard state
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [overview, setOverview] = useState<AdminOverviewPayload | null>(null);
+  const [loadingData, setLoadingData] = useState(false);
+
+  // WinGo Control state
+  const [selectedMode, setSelectedMode] = useState<WinGoMode>(WinGoMode.SEC_30);
+  const [tick, setTick] = useState(0);
+  const [crashTargetInput, setCrashTargetInput] = useState('');
+
+  // Users search & modals
+  const [userSearch, setUserSearch] = useState('');
+  const [balanceModalUser, setBalanceModalUser] = useState<AdminUserRecord | null>(null);
+  const [balanceOp, setBalanceOp] = useState<'add' | 'deduct' | 'set'>('add');
+  const [balanceAmount, setBalanceAmount] = useState('100');
+  const [balanceNote, setBalanceNote] = useState('Admin balance adjustment');
+  const [countAsDeposit, setCountAsDeposit] = useState(true);
+
+  const [detailUser, setDetailUser] = useState<AdminUserRecord | null>(null);
+  const [editUsername, setEditUsername] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editVip, setEditVip] = useState('1');
+  const [editExp, setEditExp] = useState('0');
+  const [editDeposited, setEditDeposited] = useState(false);
+  const [editNewPass, setEditNewPass] = useState('');
+
+  // Draft site settings & banners
+  const [siteDraft, setSiteDraft] = useState<SiteSettings | null>(null);
+  const [bannersDraft, setBannersDraft] = useState<HomeBannerItem[]>([]);
+  const [newBannerSrc, setNewBannerSrc] = useState('');
+  const [newBannerAlt, setNewBannerAlt] = useState('');
+  const [newBannerTo, setNewBannerTo] = useState('/activity');
+  const [savingSite, setSavingSite] = useState(false);
+
+  const fetchOverview = useCallback(async () => {
+    setLoadingData(true);
+    try {
+      const res = await apiRequest<AdminOverviewPayload>('/api/admin/overview', {
+        authScope: 'admin',
+      });
+      if (res.ok && res.stats) {
+        setOverview(res as AdminOverviewPayload);
+        setSiteDraft((prev) => prev || res.site);
+        setBannersDraft((prev) => (prev.length > 0 ? prev : res.site.banners));
+      } else if (res.error?.toLowerCase().includes('auth')) {
+        setAuthenticated(false);
+      }
+    } finally {
+      setLoadingData(false);
+    }
+  }, []);
+
+  const checkAdminStatus = useCallback(async () => {
+    setStatusLoading(true);
+    try {
+      const res = await apiRequest<{
+        authenticated: boolean;
+        needsSetup: boolean;
+        usingEnvPasscode: boolean;
+      }>('/api/admin/status', { authScope: 'admin' });
+      if (res.ok) {
+        setAuthenticated(Boolean(res.authenticated));
+        setNeedsSetup(Boolean(res.needsSetup));
+        setUsingEnvPasscode(Boolean(res.usingEnvPasscode));
+        if (res.authenticated) {
+          await fetchOverview();
+        }
+      }
+    } finally {
+      setStatusLoading(false);
+    }
+  }, [fetchOverview]);
+
+  useEffect(() => {
+    void checkAdminStatus();
+  }, [checkAdminStatus]);
+
+  // Live countdown ticker for WinGo control panel
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((t) => t + 1), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  // Real-time SSE listener + lightweight live polling (ensures instant updates on both Node & Cloudflare Workers)
+  useEffect(() => {
+    if (!authenticated) return;
+    const es = new EventSource('/api/stream');
+    es.addEventListener('admin_refresh', () => {
+      void fetchOverview();
+    });
+    es.addEventListener('user_updated', () => {
+      void fetchOverview();
+    });
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void fetchOverview();
+      }
+    }, 5000);
+    return () => {
+      es.close();
+      window.clearInterval(poll);
+    };
+  }, [authenticated, fetchOverview]);
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      if (needsSetup) {
+        const res = await apiRequest<{ token?: string }>('/api/admin/setup', {
+          method: 'POST',
+          authScope: 'none',
+          body: JSON.stringify({ password: passwordInput, confirmPassword: confirmInput }),
+        });
+        if (!res.ok) {
+          setAuthError(res.error || 'Setup failed');
+          return;
+        }
+        if (res.token) setAdminBearerToken(res.token);
+        setNeedsSetup(false);
+        setAuthenticated(true);
+        setPasswordInput('');
+        setConfirmInput('');
+        await fetchOverview();
+        showToast('Admin password saved and signed in!', 'success');
+      } else {
+        const res = await apiRequest<{ token?: string }>('/api/admin/login', {
+          method: 'POST',
+          authScope: 'none',
+          body: JSON.stringify({ password: passwordInput }),
+        });
+        if (!res.ok) {
+          setAuthError(res.error || 'Login failed');
+          return;
+        }
+        if (res.token) setAdminBearerToken(res.token);
+        setAuthenticated(true);
+        setPasswordInput('');
+        await fetchOverview();
+        showToast('Admin Panel unlocked.', 'success');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleAdminLogout = async () => {
+    await apiRequest('/api/admin/logout', { method: 'POST', authScope: 'admin' });
+    setAdminBearerToken(null);
+    setAuthenticated(false);
+    setOverview(null);
+  };
+
+  // WinGo Override
+  const handleSetWingoNumber = async (mode: WinGoMode, num: number | null) => {
+    const res = await apiRequest<{ wingoOverrides: AdminOverviewPayload['wingoOverrides'] }>(
+      '/api/admin/wingo/override',
+      {
+        method: 'POST',
+        authScope: 'admin',
+        body: JSON.stringify({ mode, number: num }),
+      }
+    );
+    if (!res.ok) {
+      showToast(res.error || 'Failed to update WinGo result', 'error');
+      return;
+    }
+    setOverview((prev) => (prev ? { ...prev, wingoOverrides: res.wingoOverrides } : prev));
+    showToast(
+      num === null
+        ? `WinGo ${mode} reset to auto draw`
+        : `WinGo ${mode} locked to #${num} (${getSizeForNumber(num)}) for ALL users!`,
+      'success'
+    );
+  };
+
+  // Crash Control
+  const handleSaveCrashControl = async (nextCrashPoint: number | null, hardMode: boolean) => {
+    const res = await apiRequest<{ crashControl: AdminOverviewPayload['crashControl'] }>(
+      '/api/admin/crash/control',
+      {
+        method: 'POST',
+        authScope: 'admin',
+        body: JSON.stringify({ nextCrashPoint, hardMode }),
+      }
+    );
+    if (!res.ok) {
+      showToast(res.error || 'Failed to update Crash control', 'error');
+      return;
+    }
+    setOverview((prev) => (prev ? { ...prev, crashControl: res.crashControl } : prev));
+    setCrashTargetInput('');
+    showToast(
+      nextCrashPoint === null
+        ? 'L7 Crash set to normal hard algorithm'
+        : `Next L7 Crash locked at ${nextCrashPoint.toFixed(2)}x`,
+      'success'
+    );
+  };
+
+  // Save Site Settings
+  const handleSaveSite = async () => {
+    if (!siteDraft) return;
+    setSavingSite(true);
+    try {
+      const res = await apiRequest<{ site: SiteSettings }>('/api/admin/site', {
+        method: 'POST',
+        authScope: 'admin',
+        body: JSON.stringify({ ...siteDraft, banners: bannersDraft }),
+      });
+      if (!res.ok) {
+        showToast(res.error || 'Could not save site settings', 'error');
+        return;
+      }
+      setSiteDraft(res.site);
+      setBannersDraft(res.site.banners);
+      setOverview((prev) => (prev ? { ...prev, site: res.site } : prev));
+      showToast('Site settings pushed LIVE to all users!', 'success');
+    } finally {
+      setSavingSite(false);
+    }
+  };
+
+  // Save Banners
+  const handleSaveBanners = async () => {
+    setSavingSite(true);
+    try {
+      const res = await apiRequest<{ site: SiteSettings }>('/api/admin/site', {
+        method: 'POST',
+        authScope: 'admin',
+        body: JSON.stringify({ banners: bannersDraft }),
+      });
+      if (!res.ok) {
+        showToast(res.error || 'Could not update banners', 'error');
+        return;
+      }
+      setSiteDraft(res.site);
+      setBannersDraft(res.site.banners);
+      setOverview((prev) => (prev ? { ...prev, site: res.site } : prev));
+      showToast('Homepage banners updated LIVE!', 'success');
+    } finally {
+      setSavingSite(false);
+    }
+  };
+
+  const handleAddBanner = () => {
+    if (!newBannerSrc.trim()) {
+      showToast('Enter a valid banner image URL.', 'error');
+      return;
+    }
+    setBannersDraft((prev) => [
+      ...prev,
+      {
+        id: `banner-${Date.now()}`,
+        src: newBannerSrc.trim(),
+        alt: newBannerAlt.trim() || 'Promotional Banner',
+        to: newBannerTo.trim() || '/activity',
+        active: true,
+      },
+    ]);
+    setNewBannerSrc('');
+    setNewBannerAlt('');
+  };
+
+  // Balance Adjust
+  const handleBalanceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!balanceModalUser) return;
+    const amt = Number(balanceAmount);
+    if (!Number.isFinite(amt) || amt < 0) {
+      showToast('Enter a valid amount', 'error');
+      return;
+    }
+    const res = await apiRequest(`/api/admin/users/${balanceModalUser.id}/balance`, {
+      method: 'POST',
+      authScope: 'admin',
+      body: JSON.stringify({
+        mode: balanceOp,
+        amount: amt,
+        note: balanceNote,
+        countAsDeposit: balanceOp === 'add' ? countAsDeposit : false,
+      }),
+    });
+    if (!res.ok) {
+      showToast(res.error || 'Balance update failed', 'error');
+      return;
+    }
+    showToast(`Updated balance for ${balanceModalUser.username}!`, 'success');
+    setBalanceModalUser(null);
+    await fetchOverview();
+  };
+
+  // Ban / Unban
+  const handleToggleBan = async (u: AdminUserRecord) => {
+    const nextBan = !u.isBanned;
+    const res = await apiRequest(`/api/admin/users/${u.id}/ban`, {
+      method: 'POST',
+      authScope: 'admin',
+      body: JSON.stringify({
+        banned: nextBan,
+        reason: nextBan ? 'Banned by administrator' : '',
+      }),
+    });
+    if (!res.ok) {
+      showToast(res.error || 'Could not update ban status', 'error');
+      return;
+    }
+    showToast(nextBan ? `User #${u.id} banned!` : `User #${u.id} unbanned!`, 'success');
+    await fetchOverview();
+  };
+
+  // One-click Enter User Account (Auto Login!)
+  const handleImpersonate = async (u: AdminUserRecord) => {
+    const res = await apiRequest<{
+      user: AdminUserRecord;
+      token: string;
+      transactions: TransactionRecord[];
+      bets: DemoBet[];
+    }>(`/api/admin/users/${u.id}/impersonate`, {
+      method: 'POST',
+      authScope: 'admin',
+    });
+    if (!res.ok || !res.user || !res.token) {
+      showToast(res.error || 'Failed to enter user account', 'error');
+      return;
+    }
+    applyImpersonatedUser({
+      user: res.user,
+      token: res.token,
+      transactions: res.transactions,
+      bets: res.bets,
+    });
+    navigate('/account');
+  };
+
+  // Open Edit User Modal
+  const openUserDetail = (u: AdminUserRecord) => {
+    setDetailUser(u);
+    setEditUsername(u.username);
+    setEditPhone(u.phone);
+    setEditVip(String(u.vipLevel));
+    setEditExp(String(u.exp));
+    setEditDeposited(u.hasDeposited);
+    setEditNewPass('');
+  };
+
+  const handleSaveUserEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailUser) return;
+    const res = await apiRequest(`/api/admin/users/${detailUser.id}/update`, {
+      method: 'POST',
+      authScope: 'admin',
+      body: JSON.stringify({
+        username: editUsername,
+        phone: editPhone,
+        vipLevel: Number(editVip),
+        exp: Number(editExp),
+        hasDeposited: editDeposited,
+        newPassword: editNewPass.trim() || undefined,
+      }),
+    });
+    if (!res.ok) {
+      showToast(res.error || 'Could not update user', 'error');
+      return;
+    }
+    showToast(`User #${detailUser.id} updated!`, 'success');
+    setDetailUser(null);
+    await fetchOverview();
+  };
+
+  const handleTxStatus = async (txId: string, status: 'Completed' | 'Rejected') => {
+    const res = await apiRequest(`/api/admin/transactions/${txId}/status`, {
+      method: 'POST',
+      authScope: 'admin',
+      body: JSON.stringify({ status }),
+    });
+    if (!res.ok) {
+      showToast(res.error || 'Failed to update transaction', 'error');
+      return;
+    }
+    showToast(`Transaction marked ${status}`, 'success');
+    await fetchOverview();
+  };
+
+  const filteredUsers = useMemo(() => {
+    if (!overview) return [];
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return overview.users;
+    return overview.users.filter(
+      (u) =>
+        u.id.toLowerCase().includes(q) ||
+        u.phone.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q) ||
+        u.inviteCode.toLowerCase().includes(q) ||
+        (u.referredBy || '').toLowerCase().includes(q)
+    );
+  }, [overview, userSearch]);
+
+  // Derived active mode period & countdown (rerenders every second via `tick`)
+  const activePeriod = useMemo(() => {
+    void tick;
+    return getPeriodId(selectedMode);
+  }, [selectedMode, tick]);
+
+  const activeRemaining = useMemo(() => {
+    void tick;
+    return getRemainingSeconds(selectedMode);
+  }, [selectedMode, tick]);
+
+  // ===================== AUTH GATE =====================
+  if (statusLoading) {
+    return (
+      <div className="min-h-screen bg-[#050A21] text-white flex items-center justify-center">
+        <div className="flex items-center gap-2 text-sm text-sky-300 font-semibold">
+          <RefreshCw className="w-4 h-4 animate-spin" />
+          Loading Admin Panel...
+        </div>
+      </div>
+    );
+  }
+
+  if (!authenticated) {
+    return (
+      <div className="min-h-screen bg-[#050A21] text-white flex flex-col items-center justify-center p-4">
+        <div className="w-full max-w-md rounded-3xl bg-[#0C1540] border border-[#223585] p-6 shadow-2xl space-y-5">
+          <div className="text-center space-y-2">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-gradient-to-br from-[#2563EB] to-[#0EA5E9] flex items-center justify-center shadow-lg">
+              <ShieldCheck className="w-8 h-8 text-white" />
+            </div>
+            <h1 className="text-xl font-extrabold tracking-tight">
+              {needsSetup ? 'Admin Panel First-Time Setup' : 'L7 Master Admin Controller'}
+            </h1>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {needsSetup
+                ? 'Set your private Admin password to lock and access the real-time website controller. Once saved, it cannot be overwritten without setting ADMIN_PASSCODE in server secrets.'
+                : usingEnvPasscode
+                  ? 'Enter your configured ADMIN_PASSCODE to control WinGo, Banners, Users & Site settings.'
+                  : 'Enter your Admin password to manage the entire website in real time.'}
+            </p>
+          </div>
+
+          <form onSubmit={handleAuthSubmit} className="space-y-3.5">
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-slate-200">
+                {needsSetup ? 'Create Admin Password (min 6 chars)' : 'Admin Password'}
+              </label>
+              <div className="flex items-center gap-2 rounded-xl bg-[#070C27] border border-[#233786] px-3 py-2.5 focus-within:border-[#38BDF8]">
+                <Lock className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                <input
+                  type={showPass ? 'text' : 'password'}
+                  required
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="Enter password"
+                  className="w-full bg-transparent text-sm font-semibold text-white placeholder:text-slate-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass((v) => !v)}
+                  className="text-slate-400 hover:text-white cursor-pointer"
+                >
+                  {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {needsSetup && (
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-200">Confirm Admin Password</label>
+                <div className="flex items-center gap-2 rounded-xl bg-[#070C27] border border-[#233786] px-3 py-2.5 focus-within:border-[#38BDF8]">
+                  <Lock className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                  <input
+                    type={showPass ? 'text' : 'password'}
+                    required
+                    value={confirmInput}
+                    onChange={(e) => setConfirmInput(e.target.value)}
+                    placeholder="Re-enter password"
+                    className="w-full bg-transparent text-sm font-semibold text-white placeholder:text-slate-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {authError && (
+              <div className="rounded-xl bg-red-950/60 border border-red-500/40 px-3 py-2 text-xs font-semibold text-red-200">
+                {authError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={authBusy}
+              className="w-full py-3 rounded-full l7-cta-gradient text-white text-sm font-extrabold shadow-md cursor-pointer disabled:opacity-50"
+            >
+              {authBusy ? 'Please wait...' : needsSetup ? 'Claim Admin Panel' : 'Unlock Admin Panel'}
+            </button>
+          </form>
+
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="w-full py-2 text-xs font-semibold text-slate-400 hover:text-white flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Website
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const navItems: { id: AdminTab; label: string; icon: React.FC<{ className?: string }> }[] = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'wingo', label: 'WinGo Live', icon: Dices },
+    { id: 'users', label: 'Users', icon: Users },
+    { id: 'banners', label: 'Banners', icon: ImageIcon },
+    { id: 'site', label: 'Site A-Z', icon: Sliders },
+    { id: 'logs', label: 'Requests', icon: ReceiptText },
+  ];
+
+  const stats = overview?.stats;
+
+  return (
+    <div className="min-h-screen bg-[#050A21] text-slate-100 pb-16">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-30 bg-[#0B143E]/95 backdrop-blur border-b border-[#213380] px-3 sm:px-5 h-14 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#2563EB] to-[#0EA5E9] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5 text-white" />
+          </div>
+          <div className="min-w-0">
+            <div className="text-sm font-extrabold text-white truncate">L7 Admin Controller</div>
+            <div className="text-[10px] font-semibold flex items-center gap-1.5 text-emerald-400">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              {overview?.supabaseConfigured ? 'Supabase Realtime Connected' : 'Live Sync Active (SSE)'}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => void fetchOverview()}
+            className="p-2 rounded-xl bg-[#12205C] hover:bg-[#1A2D7A] text-sky-300 cursor-pointer"
+            title="Refresh"
+          >
+            <RefreshCw className={`w-4 h-4 ${loadingData ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#12205C] hover:bg-[#1A2D7A] text-xs font-bold text-white cursor-pointer"
+          >
+            Open Site
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleAdminLogout()}
+            className="p-2 rounded-xl bg-red-950/70 hover:bg-red-900/70 text-red-300 cursor-pointer"
+            title="Admin Logout"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Clean Horizontal Tab Strip */}
+      <div className="bg-[#081033] border-b border-[#1D2D70] overflow-x-auto">
+        <div className="max-w-6xl mx-auto px-2 sm:px-4 flex gap-1 py-2">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  active
+                    ? 'bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] text-white shadow-md'
+                    : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main Content */}
+      <main className="max-w-6xl mx-auto p-3 sm:p-5 space-y-5">
+        {/* ================= OVERVIEW TAB ================= */}
+        {tab === 'overview' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {[
+                { label: 'Total Users', value: stats?.totalUsers ?? 0, color: 'text-sky-300' },
+                { label: 'Deposit Users', value: stats?.totalDepositUsers ?? 0, color: 'text-emerald-300' },
+                {
+                  label: 'Total Deposits',
+                  value: `৳${(stats?.totalDepositAmount ?? 0).toLocaleString()}`,
+                  color: 'text-emerald-400',
+                },
+                {
+                  label: 'Total Withdraws',
+                  value: `৳${(stats?.totalWithdrawAmount ?? 0).toLocaleString()}`,
+                  color: 'text-amber-300',
+                },
+                {
+                  label: 'User Balances',
+                  value: `৳${(stats?.totalUserBalances ?? 0).toLocaleString()}`,
+                  color: 'text-white',
+                },
+                { label: 'Total WinGo Bets', value: stats?.totalBetsCount ?? 0, color: 'text-indigo-300' },
+                { label: 'Pending Withdraws', value: stats?.pendingWithdrawCount ?? 0, color: 'text-amber-400' },
+                { label: 'Banned Users', value: stats?.bannedUsers ?? 0, color: 'text-rose-400' },
+              ].map((card) => (
+                <div
+                  key={card.label}
+                  className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-3.5 space-y-1 shadow-md"
+                >
+                  <div className="text-[11px] font-semibold text-slate-400">{card.label}</div>
+                  <div className={`text-xl font-black font-mono-num ${card.color}`}>{card.value}</div>
+                </div>
+              ))}
+            </div>
+
+            {/* Quick Action Tiles */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <button
+                type="button"
+                onClick={() => setTab('wingo')}
+                className="rounded-2xl bg-gradient-to-br from-[#1D4ED8] to-[#0F2A7A] border border-sky-400/30 p-4 text-left space-y-1.5 cursor-pointer hover:brightness-110 transition"
+              >
+                <Dices className="w-6 h-6 text-amber-300" />
+                <div className="text-sm font-extrabold text-white">WinGo Control</div>
+                <div className="text-[11px] text-sky-200">Pick exact winning number live</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('users')}
+                className="rounded-2xl bg-gradient-to-br from-[#065F46] to-[#064E3B] border border-emerald-400/30 p-4 text-left space-y-1.5 cursor-pointer hover:brightness-110 transition"
+              >
+                <Users className="w-6 h-6 text-emerald-300" />
+                <div className="text-sm font-extrabold text-white">User Control</div>
+                <div className="text-[11px] text-emerald-200">Balance, Ban &amp; Auto-Login</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('banners')}
+                className="rounded-2xl bg-gradient-to-br from-[#6D28D9] to-[#4C1D95] border border-purple-400/30 p-4 text-left space-y-1.5 cursor-pointer hover:brightness-110 transition"
+              >
+                <ImageIcon className="w-6 h-6 text-purple-200" />
+                <div className="text-sm font-extrabold text-white">Home Banners</div>
+                <div className="text-[11px] text-purple-200">Change banners live</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('site')}
+                className="rounded-2xl bg-gradient-to-br from-[#B45309] to-[#78350F] border border-amber-400/30 p-4 text-left space-y-1.5 cursor-pointer hover:brightness-110 transition"
+              >
+                <Sliders className="w-6 h-6 text-amber-200" />
+                <div className="text-sm font-extrabold text-white">Site A-Z</div>
+                <div className="text-[11px] text-amber-100">Maintenance &amp; Toggles</div>
+              </button>
+            </div>
+
+            {/* Supabase Real-Time Connection Card */}
+            <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <Database className="w-5 h-5 text-[#38BDF8]" />
+                  <div>
+                    <h2 className="text-sm font-extrabold text-white">Database &amp; Real-Time Sync Status</h2>
+                    <p className="text-[11px] text-slate-400">
+                      Set SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY in server secrets to sync straight to Supabase.
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                    overview?.supabaseConfigured
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                      : 'bg-sky-500/20 text-sky-300 border border-sky-400/40'
+                  }`}
+                >
+                  {overview?.supabaseConfigured ? 'Supabase Active' : 'Local Live Server (SSE)'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                {[
+                  { label: 'SUPABASE_URL', ok: Boolean(overview?.supabaseUrlPresent) },
+                  { label: 'SUPABASE_ANON_KEY', ok: Boolean(overview?.supabaseAnonPresent) },
+                  { label: 'SUPABASE_SERVICE_ROLE_KEY', ok: Boolean(overview?.supabaseServicePresent) },
+                ].map((envItem) => (
+                  <div
+                    key={envItem.label}
+                    className="flex items-center justify-between rounded-xl bg-[#070D29] border border-[#1A2B6E] px-3 py-2"
+                  >
+                    <span className="font-mono-num text-[11px] text-slate-300">{envItem.label}</span>
+                    <span className={`font-bold ${envItem.ok ? 'text-emerald-400' : 'text-amber-300'}`}>
+                      {envItem.ok ? 'Connected' : 'Pending'}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Run <span className="font-mono-num text-sky-300">supabase_schema.sql</span> once inside your Supabase SQL Editor. Service Role keys stay strictly on the server for safety.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* ================= WINGO MARKET MANIPULATION TAB ================= */}
+        {tab === 'wingo' && (
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-extrabold text-white">WinGo Live Number Control</h2>
+                  <p className="text-xs text-slate-400">
+                    Pick any number below — EVERY user receives that exact result on the next draw!
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#070D29] border border-[#233994] px-3.5 py-2 text-right">
+                  <div className="text-[10px] font-bold text-slate-400">
+                    Period: <span className="font-mono-num text-sky-300">{activePeriod}</span>
+                  </div>
+                  <div className="text-xl font-black font-mono-num text-amber-300 leading-tight">
+                    {String(Math.floor(activeRemaining / 60)).padStart(2, '0')}:
+                    {String(activeRemaining % 60).padStart(2, '0')}
+                  </div>
+                </div>
+              </div>
+
+              {/* Mode Selector */}
+              <div className="grid grid-cols-4 gap-2">
+                {WINGO_MODES.map((m) => {
+                  const active = selectedMode === m.mode;
+                  const locked = overview?.wingoOverrides?.[m.mode];
+                  return (
+                    <button
+                      key={m.mode}
+                      type="button"
+                      onClick={() => setSelectedMode(m.mode)}
+                      className={`relative py-2.5 px-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                        active
+                          ? 'bg-[#2563EB] border-sky-300 text-white shadow-md'
+                          : 'bg-[#070D29] border-[#1D2E75] text-slate-300 hover:bg-[#101C52]'
+                      }`}
+                    >
+                      {m.label}
+                      {locked && (
+                        <span className="block text-[10px] text-amber-300 font-black mt-0.5">
+                          Locked: #{locked.number}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Active Locked Status */}
+              {overview?.wingoOverrides?.[selectedMode] ? (
+                <div className="rounded-xl bg-amber-950/50 border border-amber-400/50 px-4 py-3 flex items-center justify-between gap-2 flex-wrap">
+                  <div className="text-xs font-bold text-amber-200">
+                    Next draw for <span className="text-white">{selectedMode}</span> is LOCKED to{' '}
+                    <span className="text-base font-black text-amber-300 mx-1">
+                      #{overview.wingoOverrides[selectedMode]?.number}
+                    </span>{' '}
+                    ({getSizeForNumber(overview.wingoOverrides[selectedMode]!.number)} ·{' '}
+                    {getColorsForNumber(overview.wingoOverrides[selectedMode]!.number).join('/')})
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleSetWingoNumber(selectedMode, null)}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Clear (Auto Random)
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-xl bg-[#070D29] border border-[#1E317A] px-4 py-2.5 text-xs text-slate-300">
+                  Mode <span className="font-bold text-white">{selectedMode}</span> is currently on{' '}
+                  <span className="text-emerald-400 font-bold">Auto Random</span>. Tap a number below to force the next result.
+                </div>
+              )}
+
+              {/* Big 0-9 Control Balls */}
+              <div className="grid grid-cols-5 gap-2.5">
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => {
+                  const isLockedHere = overview?.wingoOverrides?.[selectedMode]?.number === num;
+                  const sizeLabel = getSizeForNumber(num);
+                  return (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => void handleSetWingoNumber(selectedMode, num)}
+                      className={`rounded-2xl py-3 flex flex-col items-center justify-center gap-1 border-2 transition cursor-pointer active:scale-95 bg-gradient-to-b ${getBallStyle(
+                        num
+                      )} ${
+                        isLockedHere
+                          ? 'border-yellow-300 ring-2 ring-yellow-300/70 scale-[1.03]'
+                          : 'border-white/20 hover:border-white/60'
+                      }`}
+                    >
+                      <span className="text-2xl font-black text-white drop-shadow">{num}</span>
+                      <span className="text-[10px] font-bold text-white/90 uppercase">{sizeLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* L7 Crash Next Round Override */}
+            <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Rocket className="w-5 h-5 text-rose-400" />
+                <div>
+                  <h3 className="text-sm font-extrabold text-white">L7 Crash (Aviator) Next Round Control</h3>
+                  <p className="text-[11px] text-slate-400">
+                    Optional: lock the exact next crash multiplier (e.g. 1.08 or 1.25). Leave blank for hard Spribe algorithm.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="number"
+                  step="0.01"
+                  min="1"
+                  max="500"
+                  placeholder="e.g. 1.15"
+                  value={crashTargetInput}
+                  onChange={(e) => setCrashTargetInput(e.target.value)}
+                  className="w-32 rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-sm font-mono-num text-white focus:outline-none focus:border-sky-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const val = Number(crashTargetInput);
+                    if (!Number.isFinite(val) || val < 1) {
+                      showToast('Enter a multiplier >= 1.00', 'error');
+                      return;
+                    }
+                    void handleSaveCrashControl(val, overview?.crashControl.hardMode ?? true);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  Lock Next Crash
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleSaveCrashControl(null, overview?.crashControl.hardMode ?? true)
+                  }
+                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                >
+                  Auto Hard Market
+                </button>
+                {overview?.crashControl.nextCrashPoint !== null &&
+                  overview?.crashControl.nextCrashPoint !== undefined && (
+                    <span className="text-xs font-bold text-amber-300 ml-1">
+                      Locked: {overview.crashControl.nextCrashPoint.toFixed(2)}x
+                    </span>
+                  )}
+              </div>
+            </div>
+
+            {/* Live Bets Watch Table */}
+            <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3">
+              <h3 className="text-sm font-extrabold text-white">Live WinGo Bets (Recent)</h3>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="text-slate-400 border-b border-white/10">
+                    <tr>
+                      <th className="py-2 pr-3">User</th>
+                      <th className="py-2 pr-3">Mode</th>
+                      <th className="py-2 pr-3">Period</th>
+                      <th className="py-2 pr-3">Pick</th>
+                      <th className="py-2 pr-3">Amount</th>
+                      <th className="py-2">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {(overview?.bets || []).slice(0, 20).map((b) => (
+                      <tr key={b.id}>
+                        <td className="py-2 pr-3 font-semibold text-white">{b.username || b.userId}</td>
+                        <td className="py-2 pr-3 text-sky-300">{b.mode}</td>
+                        <td className="py-2 pr-3 font-mono-num text-slate-300">{b.period.slice(-6)}</td>
+                        <td className="py-2 pr-3 font-bold text-amber-300">{b.selection}</td>
+                        <td className="py-2 pr-3 font-mono-num text-white">৳{b.amount}</td>
+                        <td className="py-2">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                              b.status === 'Won'
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : b.status === 'Lost'
+                                  ? 'bg-rose-500/20 text-rose-300'
+                                  : 'bg-amber-500/20 text-amber-300'
+                            }`}
+                          >
+                            {b.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                    {(!overview?.bets || overview.bets.length === 0) && (
+                      <tr>
+                        <td colSpan={6} className="py-5 text-center text-slate-400">
+                          No WinGo bets placed yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= USERS CONTROL TAB ================= */}
+        {tab === 'users' && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2 justify-between">
+              <div className="relative flex-1 min-w-[220px]">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                  placeholder="Search user ID, phone, username, invite code..."
+                  className="w-full rounded-xl bg-[#0C1540] border border-[#1E317A] pl-9 pr-3 py-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+                />
+              </div>
+              <div className="text-xs font-bold text-slate-300">
+                Showing {filteredUsers.length} / {overview?.users.length ?? 0} users
+              </div>
+            </div>
+
+            <div className="space-y-2.5">
+              {filteredUsers.map((u) => (
+                <div
+                  key={u.id}
+                  className={`rounded-2xl bg-[#0C1540] border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    u.isBanned ? 'border-rose-500/60 bg-rose-950/20' : 'border-[#1E317A]'
+                  }`}
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-sm font-extrabold text-white">{u.username}</span>
+                      <span className="px-2 py-0.5 rounded bg-[#142362] text-[10px] font-mono-num font-bold text-sky-300">
+                        ID: {u.id}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-amber-500/20 text-[10px] font-bold text-amber-300">
+                        VIP{u.vipLevel}
+                      </span>
+                      {u.hasDeposited && (
+                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-[10px] font-bold text-emerald-300">
+                          Deposited
+                        </span>
+                      )}
+                      {u.isBanned && (
+                        <span className="px-2 py-0.5 rounded bg-rose-500/30 text-[10px] font-bold text-rose-200">
+                          BANNED
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-300">
+                      <span>Phone: <b className="text-white">{u.phone}</b></span>
+                      <span>Balance: <b className="text-emerald-400 font-mono-num">৳{u.balance.toFixed(2)}</b></span>
+                      <span>Deposit: <b className="text-sky-300 font-mono-num">৳{u.totalDeposit.toFixed(2)}</b></span>
+                      <span>Ref: <b className="text-slate-200">{u.referredBy || '—'}</b></span>
+                    </div>
+                  </div>
+
+                  {/* Action Buttons: User Control + Auto-Login Enter Account Icon Right Next To It! */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBalanceModalUser(u);
+                        setBalanceOp('add');
+                        setBalanceAmount('100');
+                      }}
+                      title="Add / Deduct Balance"
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-600/25 hover:bg-emerald-600/40 border border-emerald-400/40 text-emerald-200 text-xs font-bold cursor-pointer"
+                    >
+                      <Wallet className="w-3.5 h-3.5" />
+                      ±৳
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => openUserDetail(u)}
+                      title="User Details & Controls"
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/40 text-sky-200 text-xs font-bold cursor-pointer"
+                    >
+                      <Settings2 className="w-3.5 h-3.5" />
+                      Control
+                    </button>
+
+                    {/* Auto-Login directly into this user's account! */}
+                    <button
+                      type="button"
+                      onClick={() => void handleImpersonate(u)}
+                      title="Login directly to this user account"
+                      className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#06B6D4] hover:brightness-110 text-white text-xs font-extrabold shadow cursor-pointer"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      Enter
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleBan(u)}
+                      title={u.isBanned ? 'Unban User' : 'Ban User'}
+                      className={`inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold cursor-pointer border ${
+                        u.isBanned
+                          ? 'bg-emerald-600/20 border-emerald-400/40 text-emerald-300'
+                          : 'bg-rose-600/20 border-rose-400/40 text-rose-300 hover:bg-rose-600/35'
+                      }`}
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      {u.isBanned ? 'Unban' : 'Ban'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+              {filteredUsers.length === 0 && (
+                <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-8 text-center text-sm text-slate-400">
+                  No registered users found yet. New users appear here immediately when they register!
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ================= BANNERS TAB ================= */}
+        {tab === 'banners' && (
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h2 className="text-base font-extrabold text-white">Homepage Banner Manager</h2>
+                  <p className="text-xs text-slate-400">
+                    Add, edit, hide, or reorder banners. Changes appear immediately on the live homepage!
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingSite}
+                  onClick={() => void handleSaveBanners()}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full l7-cta-gradient text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Save &amp; Push Live
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {bannersDraft.map((b, idx) => (
+                  <div
+                    key={b.id}
+                    className="rounded-xl bg-[#070D29] border border-[#1E317A] p-3 grid grid-cols-1 sm:grid-cols-[120px_1fr_auto] gap-3 items-center"
+                  >
+                    <img
+                      src={b.src}
+                      alt={b.alt}
+                      className="w-full sm:w-[120px] h-16 object-cover rounded-lg bg-[#050A21] border border-white/10"
+                    />
+                    <div className="space-y-1.5">
+                      <input
+                        type="text"
+                        value={b.src}
+                        onChange={(e) =>
+                          setBannersDraft((prev) =>
+                            prev.map((x, i) => (i === idx ? { ...x, src: e.target.value } : x))
+                          )
+                        }
+                        placeholder="Image URL (https://... or /assets/...)"
+                        className="w-full rounded-lg bg-[#0C1540] border border-[#223585] px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-400"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={b.alt}
+                          onChange={(e) =>
+                            setBannersDraft((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, alt: e.target.value } : x))
+                            )
+                          }
+                          placeholder="Title / Alt text"
+                          className="w-full rounded-lg bg-[#0C1540] border border-[#223585] px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-400"
+                        />
+                        <input
+                          type="text"
+                          value={b.to}
+                          onChange={(e) =>
+                            setBannersDraft((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, to: e.target.value } : x))
+                            )
+                          }
+                          placeholder="Link route (e.g. /activity)"
+                          className="w-full rounded-lg bg-[#0C1540] border border-[#223585] px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-400"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex sm:flex-col items-center gap-1.5">
+                      <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={b.active}
+                          onChange={(e) =>
+                            setBannersDraft((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, active: e.target.checked } : x))
+                            )
+                          }
+                        />
+                        Active
+                      </label>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() =>
+                            setBannersDraft((prev) => {
+                              const copy = [...prev];
+                              [copy[idx - 1], copy[idx]] = [copy[idx], copy[idx - 1]];
+                              return copy;
+                            })
+                          }
+                          className="p-1.5 rounded bg-[#12205C] text-slate-200 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === bannersDraft.length - 1}
+                          onClick={() =>
+                            setBannersDraft((prev) => {
+                              const copy = [...prev];
+                              [copy[idx + 1], copy[idx]] = [copy[idx], copy[idx + 1]];
+                              return copy;
+                            })
+                          }
+                          className="p-1.5 rounded bg-[#12205C] text-slate-200 disabled:opacity-30 cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setBannersDraft((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          className="p-1.5 rounded bg-rose-900/60 text-rose-300 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Add New Banner */}
+            <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3">
+              <h3 className="text-sm font-extrabold text-white">Add New Banner</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="text"
+                  value={newBannerSrc}
+                  onChange={(e) => setNewBannerSrc(e.target.value)}
+                  placeholder="Banner Image URL"
+                  className="rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400"
+                />
+                <input
+                  type="text"
+                  value={newBannerAlt}
+                  onChange={(e) => setNewBannerAlt(e.target.value)}
+                  placeholder="Banner Title"
+                  className="rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400"
+                />
+                <input
+                  type="text"
+                  value={newBannerTo}
+                  onChange={(e) => setNewBannerTo(e.target.value)}
+                  placeholder="Click route (/wingo, /l7crash...)"
+                  className="rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleAddBanner}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Banner to List
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* ================= SITE A-Z CONTROLS TAB ================= */}
+        {tab === 'site' && siteDraft && (
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-4">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h2 className="text-base font-extrabold text-white">Full Website A-to-Z Control</h2>
+                  <p className="text-xs text-slate-400">
+                    All switches update every connected user device immediately.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingSite}
+                  onClick={() => void handleSaveSite()}
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full l7-cta-gradient text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-4 h-4" />
+                  Save All Changes Live
+                </button>
+              </div>
+
+              {/* Master Switches */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {(
+                  [
+                    { key: 'maintenanceMode', label: 'Maintenance Mode', danger: true },
+                    { key: 'registrationEnabled', label: 'Registration Open' },
+                    { key: 'depositsEnabled', label: 'Deposits Enabled' },
+                    { key: 'withdrawalsEnabled', label: 'Withdrawals Enabled' },
+                    { key: 'wingoEnabled', label: 'WinGo Live' },
+                    { key: 'crashEnabled', label: 'L7 Crash Live' },
+                    { key: 'superAceEnabled', label: 'L7 Super Ace Live' },
+                  ] as { key: keyof SiteSettings; label: string; danger?: boolean }[]
+                ).map((sw) => {
+                  const val = Boolean(siteDraft[sw.key]);
+                  return (
+                    <button
+                      key={sw.key}
+                      type="button"
+                      onClick={() =>
+                        setSiteDraft((prev) => (prev ? { ...prev, [sw.key]: !val } : prev))
+                      }
+                      className={`rounded-xl p-3 border text-left transition cursor-pointer ${
+                        sw.danger
+                          ? val
+                            ? 'bg-rose-950/70 border-rose-400 text-rose-100'
+                            : 'bg-[#070D29] border-[#1E317A] text-slate-300'
+                          : val
+                            ? 'bg-emerald-950/50 border-emerald-400/70 text-emerald-100'
+                            : 'bg-rose-950/40 border-rose-500/40 text-rose-200'
+                      }`}
+                    >
+                      <div className="text-[11px] font-bold">{sw.label}</div>
+                      <div className="text-xs font-black mt-1">{val ? 'ON' : 'OFF'}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Text & Numeric Settings */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-300">Site Name</label>
+                  <input
+                    type="text"
+                    value={siteDraft.siteName}
+                    onChange={(e) => setSiteDraft({ ...siteDraft, siteName: e.target.value })}
+                    className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-300">Default Referral Invite Code</label>
+                  <input
+                    type="text"
+                    value={siteDraft.defaultInviteCode}
+                    onChange={(e) =>
+                      setSiteDraft({ ...siteDraft, defaultInviteCode: e.target.value })
+                    }
+                    className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs font-mono-num text-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-300">Minimum Deposit (৳)</label>
+                  <input
+                    type="number"
+                    value={siteDraft.minDeposit}
+                    onChange={(e) =>
+                      setSiteDraft({ ...siteDraft, minDeposit: Number(e.target.value) })
+                    }
+                    className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs font-mono-num text-white"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-300">Minimum Withdraw (৳)</label>
+                  <input
+                    type="number"
+                    value={siteDraft.minWithdraw}
+                    onChange={(e) =>
+                      setSiteDraft({ ...siteDraft, minWithdraw: Number(e.target.value) })
+                    }
+                    className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs font-mono-num text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-300">Live Announcement Ticker</label>
+                <textarea
+                  rows={2}
+                  value={siteDraft.announcementText}
+                  onChange={(e) =>
+                    setSiteDraft({ ...siteDraft, announcementText: e.target.value })
+                  }
+                  className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-300">Announcement Detail Message</label>
+                <textarea
+                  rows={3}
+                  value={siteDraft.announcementDetail}
+                  onChange={(e) =>
+                    setSiteDraft({ ...siteDraft, announcementDetail: e.target.value })
+                  }
+                  className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-300">Maintenance Message</label>
+                <input
+                  type="text"
+                  value={siteDraft.maintenanceMessage}
+                  onChange={(e) =>
+                    setSiteDraft({ ...siteDraft, maintenanceMessage: e.target.value })
+                  }
+                  className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ================= REQUESTS & TRANSACTIONS LOG ================= */}
+        {tab === 'logs' && (
+          <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3">
+            <h2 className="text-base font-extrabold text-white">Deposits, Withdraws &amp; Activity Log</h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="text-slate-400 border-b border-white/10">
+                  <tr>
+                    <th className="py-2 pr-3">User</th>
+                    <th className="py-2 pr-3">Type</th>
+                    <th className="py-2 pr-3">Method</th>
+                    <th className="py-2 pr-3">Amount</th>
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/5">
+                  {(overview?.transactions || []).map((t) => (
+                    <tr key={t.id}>
+                      <td className="py-2.5 pr-3">
+                        <div className="font-bold text-white">{t.username}</div>
+                        <div className="text-[10px] text-slate-400">{t.phone}</div>
+                      </td>
+                      <td className="py-2.5 pr-3 text-sky-300 font-semibold">{t.type}</td>
+                      <td className="py-2.5 pr-3 text-slate-300">
+                        <div>{t.method}</div>
+                        {t.note && <div className="text-[10px] text-slate-500">{t.note}</div>}
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono-num font-bold text-white">
+                        ৳{Number(t.amount).toFixed(2)}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            t.status === 'Completed'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : t.status === 'Rejected'
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-amber-500/20 text-amber-300'
+                          }`}
+                        >
+                          {t.status}
+                        </span>
+                      </td>
+                      <td className="py-2.5">
+                        {t.type === 'Withdraw' && t.status === 'Pending' ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleTxStatus(t.id, 'Completed')}
+                              className="p-1.5 rounded bg-emerald-600/25 text-emerald-300 hover:bg-emerald-600/40 cursor-pointer"
+                              title="Approve"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleTxStatus(t.id, 'Rejected')}
+                              className="p-1.5 rounded bg-rose-600/25 text-rose-300 hover:bg-rose-600/40 cursor-pointer"
+                              title="Reject & Refund"
+                            >
+                              <XCircle className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-slate-600">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {(!overview?.transactions || overview.transactions.length === 0) && (
+                    <tr>
+                      <td colSpan={6} className="py-6 text-center text-slate-400">
+                        No transactions recorded yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* ================= BALANCE ADJUST MODAL ================= */}
+      {balanceModalUser && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleBalanceSubmit}
+            className="w-full max-w-sm rounded-2xl bg-[#0C1540] border border-[#24398C] p-5 space-y-4 shadow-2xl"
+          >
+            <div>
+              <h3 className="text-base font-extrabold text-white">Adjust Balance</h3>
+              <p className="text-xs text-slate-300">
+                {balanceModalUser.username} (ID: {balanceModalUser.id}) · Current: ৳
+                {balanceModalUser.balance.toFixed(2)}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['add', 'deduct', 'set'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setBalanceOp(m)}
+                  className={`py-2 rounded-xl text-xs font-extrabold uppercase cursor-pointer ${
+                    balanceOp === m
+                      ? 'bg-[#2563EB] text-white'
+                      : 'bg-[#070D29] text-slate-300 border border-[#1E317A]'
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              required
+              value={balanceAmount}
+              onChange={(e) => setBalanceAmount(e.target.value)}
+              placeholder="Amount (৳)"
+              className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2.5 text-sm font-mono-num text-white"
+            />
+
+            <input
+              type="text"
+              value={balanceNote}
+              onChange={(e) => setBalanceNote(e.target.value)}
+              placeholder="Reason / Note"
+              className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white"
+            />
+
+            {balanceOp === 'add' && (
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={countAsDeposit}
+                  onChange={(e) => setCountAsDeposit(e.target.checked)}
+                />
+                Count as real deposit (unlocks betting &amp; bonuses)
+              </label>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setBalanceModalUser(null)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 rounded-xl l7-cta-gradient text-white text-xs font-extrabold cursor-pointer"
+              >
+                Apply Live
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ================= USER DETAILS & EDIT MODAL ================= */}
+      {detailUser && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handleSaveUserEdit}
+            className="w-full max-w-md rounded-2xl bg-[#0C1540] border border-[#24398C] p-5 space-y-3.5 shadow-2xl my-auto"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-white">User Control · #{detailUser.id}</h3>
+                <p className="text-[11px] text-slate-400">
+                  Joined: {detailUser.createdAt.slice(0, 10)} · Invite: {detailUser.inviteCode}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleImpersonate(detailUser)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#06B6D4] text-white text-xs font-extrabold cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                Enter Account
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-300">Username</label>
+                <input
+                  type="text"
+                  value={editUsername}
+                  onChange={(e) => setEditUsername(e.target.value)}
+                  className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-300">Phone</label>
+                <input
+                  type="text"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-300">VIP Level</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="10"
+                  value={editVip}
+                  onChange={(e) => setEditVip(e.target.value)}
+                  className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs font-mono-num text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-slate-300">EXP</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={editExp}
+                  onChange={(e) => setEditExp(e.target.value)}
+                  className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs font-mono-num text-white"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-slate-300">
+                Reset Password (leave empty to keep current)
+              </label>
+              <input
+                type="text"
+                value={editNewPass}
+                onChange={(e) => setEditNewPass(e.target.value)}
+                placeholder="New password (min 6 chars)"
+                className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white"
+              />
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={editDeposited}
+                onChange={(e) => setEditDeposited(e.target.checked)}
+              />
+              Has Deposited (allows placing bets &amp; claiming bonuses)
+            </label>
+
+            <div className="rounded-xl bg-[#070D29] border border-[#1E317A] p-3 text-[11px] text-slate-300 space-y-1">
+              <div>Balance: <b className="text-emerald-400">৳{detailUser.balance.toFixed(2)}</b></div>
+              <div>Total Deposit: <b className="text-sky-300">৳{detailUser.totalDeposit.toFixed(2)}</b></div>
+              <div>Total Withdraw: <b className="text-amber-300">৳{detailUser.totalWithdraw.toFixed(2)}</b></div>
+              <div>Referred By: <b className="text-white">{detailUser.referredBy || 'Direct'}</b></div>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDetailUser(null)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 rounded-xl l7-cta-gradient text-white text-xs font-extrabold cursor-pointer"
+              >
+                Save Changes
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

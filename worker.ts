@@ -1,0 +1,1433 @@
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+
+// =====================================================================
+// Cloudflare Workers Full-Stack API Entry (Supabase-Backed)
+// Handles /api/* requests on *.workers.dev; all other paths serve ./dist
+// =====================================================================
+
+interface WorkerEnv {
+  ASSETS: {
+    fetch: (request: Request | string) => Promise<Response>;
+  };
+  SUPABASE_URL?: string;
+  SUPABASE_ANON_KEY?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  ADMIN_PASSCODE?: string;
+  SESSION_SECRET?: string;
+}
+
+type WinGoMode = '30s' | '1m' | '3m' | '5m';
+const ALL_MODES: WinGoMode[] = ['30s', '1m', '3m', '5m'];
+
+interface HomeBannerItem {
+  id: string;
+  src: string;
+  alt: string;
+  to: string;
+  active: boolean;
+}
+
+interface SiteSettings {
+  siteName: string;
+  announcementText: string;
+  announcementTitle: string;
+  announcementDetail: string;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  registrationEnabled: boolean;
+  depositsEnabled: boolean;
+  withdrawalsEnabled: boolean;
+  wingoEnabled: boolean;
+  crashEnabled: boolean;
+  superAceEnabled: boolean;
+  defaultInviteCode: string;
+  minDeposit: number;
+  minWithdraw: number;
+  banners: HomeBannerItem[];
+  updatedAt: string;
+}
+
+interface WinGoOverrideEntry {
+  mode: WinGoMode;
+  number: number;
+  period?: string | null;
+  setAt: string;
+}
+
+interface CrashAdminControl {
+  nextCrashPoint: number | null;
+  hardMode: boolean;
+  updatedAt: string;
+}
+
+interface UserRow {
+  id: string;
+  username: string;
+  phone: string;
+  password_hash: string;
+  vip_level: number;
+  exp: number;
+  invite_code: string;
+  referred_by: string | null;
+  balance: number;
+  total_deposit: number;
+  total_withdraw: number;
+  has_deposited: boolean;
+  is_banned: boolean;
+  ban_reason: string | null;
+  last_login_at: string | null;
+  created_at: string;
+}
+
+interface SessionPayload {
+  sub: string;
+  role: 'user' | 'admin';
+  impersonatedByAdmin?: boolean;
+  exp: number;
+}
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+// Ephemeral fallback secret per isolate if SESSION_SECRET env var isn't set
+let ephemeralSecret: string | null = null;
+function getSessionSecret(env: WorkerEnv): string {
+  const configured = (env.SESSION_SECRET || '').trim();
+  if (configured) return configured;
+  if (!ephemeralSecret) {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    ephemeralSecret = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  return ephemeralSecret;
+}
+
+function getSupabase(env: WorkerEnv): SupabaseClient | null {
+  const url = (env.SUPABASE_URL || '').trim();
+  const key = (env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (!url || !key) return null;
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+function createDefaultSite(): SiteSettings {
+  return {
+    siteName: 'LOTTERY7',
+    announcementText:
+      "Dear Valued Member, To make depositing easier and faster, we've upgraded our deposit channels · WinGo, K3, 5D Win, L7 Crash & L7 Super Ace are live.",
+    announcementTitle: 'Platform Announcement',
+    announcementDetail:
+      'Welcome to LOTTERY7! Enjoy live WinGo 30s/1m/3m/5m, L7 Crash, L7 Super Ace, and fast bKash/Nagad/USDT deposits & withdrawals.',
+    maintenanceMode: false,
+    maintenanceMessage: 'Platform is under scheduled maintenance. Please check back shortly.',
+    registrationEnabled: true,
+    depositsEnabled: true,
+    withdrawalsEnabled: true,
+    wingoEnabled: true,
+    crashEnabled: true,
+    superAceEnabled: true,
+    defaultInviteCode: '97971872597',
+    minDeposit: 100,
+    minWithdraw: 200,
+    banners: [
+      {
+        id: 'banner-1',
+        src: '/assets/banners/home_video_banner.png',
+        alt: 'L7 LOTTERY Make A Video Content And Get Exciting Rewards',
+        to: '/activity',
+        active: true,
+      },
+      {
+        id: 'banner-2',
+        src: '/assets/aistudio/IMG-20261216-WA0024_4a6a2808.jpg',
+        alt: 'L7 LOTTERY Welcome Banner',
+        to: '/promotion',
+        active: true,
+      },
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+// =====================================================================
+// Web Crypto Utilities (PBKDF2 Password Hashing + HMAC Session Tokens)
+// =====================================================================
+function bytesToHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
+  const buf = new ArrayBuffer(Math.floor(hex.length / 2));
+  const out = new Uint8Array(buf);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+function base64UrlEncode(input: Uint8Array | string): string {
+  const bytes = typeof input === 'string' ? enc.encode(input) : input;
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlDecode(str: string): string {
+  const padded = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
+  const bin = atob(padded);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return dec.decode(bytes);
+}
+
+async function hashPassword(plain: string): Promise<string> {
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const key = await crypto.subtle.importKey('raw', enc.encode(plain), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    key,
+    256
+  );
+  return `pbkdf2:${bytesToHex(salt)}:${bytesToHex(new Uint8Array(bits))}`;
+}
+
+async function verifyPassword(plain: string, stored: string): Promise<boolean> {
+  const parts = stored.split(':');
+  if (parts.length !== 3 || parts[0] !== 'pbkdf2') return false;
+  const [, saltHex, hashHex] = parts;
+  if (!saltHex || !hashHex) return false;
+  try {
+    const salt = hexToBytes(saltHex);
+    const expected = hexToBytes(hashHex);
+    const key = await crypto.subtle.importKey('raw', enc.encode(plain), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+      key,
+      256
+    );
+    return timingSafeEqualBytes(new Uint8Array(bits), expected);
+  } catch {
+    return false;
+  }
+}
+
+async function verifyPlainSecret(input: string, expected: string): Promise<boolean> {
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(input)),
+    crypto.subtle.digest('SHA-256', enc.encode(expected)),
+  ]);
+  return timingSafeEqualBytes(new Uint8Array(a), new Uint8Array(b));
+}
+
+async function signToken(
+  env: WorkerEnv,
+  payload: Omit<SessionPayload, 'exp'>,
+  ttlSeconds = 60 * 60 * 24 * 7
+): Promise<string> {
+  const full: SessionPayload = {
+    ...payload,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const body = base64UrlEncode(JSON.stringify(full));
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(getSessionSecret(env)),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, enc.encode(body));
+  return `${body}.${base64UrlEncode(new Uint8Array(sig))}`;
+}
+
+async function verifyToken(env: WorkerEnv, token: string | null): Promise<SessionPayload | null> {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  try {
+    const key = await crypto.subtle.importKey(
+      'raw',
+      enc.encode(getSessionSecret(env)),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const expectedSig = base64UrlEncode(
+      new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(body)))
+    );
+    if (!timingSafeEqualBytes(enc.encode(sig), enc.encode(expectedSig))) return null;
+    const parsed = JSON.parse(base64UrlDecode(body)) as SessionPayload;
+    if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(req: Request): Record<string, string> {
+  const header = req.headers.get('cookie') || '';
+  const map: Record<string, string> = {};
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try {
+      map[k] = decodeURIComponent(v);
+    } catch {
+      map[k] = v;
+    }
+  }
+  return map;
+}
+
+function extractBearer(req: Request): string | null {
+  const auth = req.headers.get('authorization');
+  if (auth && auth.startsWith('Bearer ')) {
+    const t = auth.slice(7).trim();
+    if (t) return t;
+  }
+  return null;
+}
+
+function buildCookieHeader(name: string, value: string, maxAgeSec: number, req: Request): string {
+  const url = new URL(req.url);
+  if (url.protocol === 'https:') {
+    return `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`;
+  }
+  return `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax`;
+}
+
+function verifyCsrf(req: Request): boolean {
+  if (extractBearer(req)) return true;
+  if (req.headers.get('x-requested-with') === 'L7Client') return true;
+  const origin = req.headers.get('origin');
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === new URL(req.url).host;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeSafeUrl(raw: string, fallback = '/'): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith('/')) {
+    return trimmed.startsWith('//') ? fallback : trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+      ...(extraHeaders || {}),
+    },
+  });
+}
+
+function safeRandomInt(maxExclusive: number): number {
+  const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
+  const buf = new Uint32Array(1);
+  let r = 0;
+  do {
+    crypto.getRandomValues(buf);
+    r = buf[0];
+  } while (r >= limit);
+  return r % maxExclusive;
+}
+
+function makeOrderNo(prefix: string): string {
+  return `${prefix}${Date.now()}${100 + safeRandomInt(900)}`;
+}
+
+function toSafeUser(u: UserRow) {
+  return {
+    id: u.id,
+    username: u.username,
+    phone: u.phone,
+    vipLevel: Number(u.vip_level ?? 1),
+    exp: Number(u.exp ?? 0),
+    inviteCode: u.invite_code,
+    referredBy: u.referred_by,
+    balance: Number(Number(u.balance ?? 0).toFixed(2)),
+    totalDeposit: Number(Number(u.total_deposit ?? 0).toFixed(2)),
+    totalWithdraw: Number(Number(u.total_withdraw ?? 0).toFixed(2)),
+    hasDeposited: Boolean(u.has_deposited),
+    isBanned: Boolean(u.is_banned),
+    banReason: u.ban_reason,
+    lastLoginAt: u.last_login_at,
+    createdAt: u.created_at,
+  };
+}
+
+function formatTs(iso?: string): string {
+  const d = iso ? new Date(iso) : new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(
+    d.getMinutes()
+  )}:${pad(d.getSeconds())}`;
+}
+
+function getColorsForNumber(num: number): ('green' | 'red' | 'violet')[] {
+  if (num === 0) return ['red', 'violet'];
+  if (num === 5) return ['green', 'violet'];
+  if ([1, 3, 7, 9].includes(num)) return ['green'];
+  return ['red'];
+}
+
+function getSizeForNumber(num: number): 'Big' | 'Small' {
+  return num >= 5 ? 'Big' : 'Small';
+}
+
+function evaluateSelectionWin(selection: string, num: number, size: 'Big' | 'Small', colors: string[]): number {
+  if (selection === 'Green') return num === 5 ? 1.5 : colors.includes('green') ? 2 : 0;
+  if (selection === 'Red') return num === 0 ? 1.5 : colors.includes('red') ? 2 : 0;
+  if (selection === 'Violet') return colors.includes('violet') ? 4.5 : 0;
+  if (selection === 'Big') return size === 'Big' ? 2 : 0;
+  if (selection === 'Small') return size === 'Small' ? 2 : 0;
+  const n = Number(selection);
+  return !Number.isNaN(n) && n === num ? 9 : 0;
+}
+
+// =====================================================================
+// Supabase Platform State Helpers
+// =====================================================================
+async function getStateKey<T>(supa: SupabaseClient | null, key: string, fallback: T): Promise<T> {
+  if (!supa) return fallback;
+  try {
+    const { data } = await supa
+      .from('l7_platform_state')
+      .select('value')
+      .eq('key', key)
+      .maybeSingle();
+    if (data && data.value !== null && data.value !== undefined) {
+      return data.value as T;
+    }
+  } catch {
+    // fallback safely
+  }
+  return fallback;
+}
+
+async function setStateKey(supa: SupabaseClient, key: string, value: unknown): Promise<void> {
+  await supa.from('l7_platform_state').upsert({
+    key,
+    value,
+    updated_at: new Date().toISOString(),
+  });
+}
+
+async function getRecentResults(supa: SupabaseClient | null) {
+  const out: Record<WinGoMode, Array<{ period: string; number: number; size: 'Big' | 'Small'; colors: ('green' | 'red' | 'violet')[]; timestamp: string }>> = {
+    '30s': [],
+    '1m': [],
+    '3m': [],
+    '5m': [],
+  };
+  if (!supa) return out;
+  try {
+    const { data } = await supa
+      .from('l7_wingo_results')
+      .select('mode, period, number, size, colors, created_at')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (data) {
+      for (const r of data) {
+        const mode = String(r.mode) as WinGoMode;
+        if (out[mode] && out[mode].length < 50) {
+          out[mode].push({
+            period: String(r.period),
+            number: Number(r.number),
+            size: String(r.size) as 'Big' | 'Small',
+            colors: (r.colors as ('green' | 'red' | 'violet')[]) || getColorsForNumber(Number(r.number)),
+            timestamp: r.created_at ? new Date(String(r.created_at)).toLocaleTimeString() : new Date().toLocaleTimeString(),
+          });
+        }
+      }
+    }
+  } catch {
+    // ignore if table not initialized yet
+  }
+  return out;
+}
+
+async function buildPublicPayload(supa: SupabaseClient | null) {
+  const siteRaw = await getStateKey<Partial<SiteSettings>>(supa, 'site_settings', {});
+  const overrides = await getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(
+    supa,
+    'wingo_overrides',
+    {}
+  );
+  const crash = await getStateKey<CrashAdminControl>(supa, 'crash_control', {
+    nextCrashPoint: null,
+    hardMode: true,
+    updatedAt: new Date().toISOString(),
+  });
+  const recentResults = await getRecentResults(supa);
+  return {
+    site: { ...createDefaultSite(), ...siteRaw },
+    wingoOverridesActive: {
+      '30s': Boolean(overrides['30s']),
+      '1m': Boolean(overrides['1m']),
+      '3m': Boolean(overrides['3m']),
+      '5m': Boolean(overrides['5m']),
+    },
+    crashControl: { hardMode: crash.hardMode !== false },
+    supabaseEnabled: Boolean(supa),
+    recentResults,
+  };
+}
+
+async function getAuthUser(req: Request, env: WorkerEnv, supa: SupabaseClient | null) {
+  const cookies = parseCookies(req);
+  const token = extractBearer(req) || cookies.l7_user_session || null;
+  const session = await verifyToken(env, token);
+  if (!session || session.role !== 'user' || !supa) return null;
+  const { data } = await supa.from('l7_users').select('*').eq('id', session.sub).maybeSingle();
+  if (!data) return null;
+  return { session, user: data as UserRow };
+}
+
+async function getAuthAdmin(req: Request, env: WorkerEnv) {
+  const cookies = parseCookies(req);
+  const token = extractBearer(req) || cookies.l7_admin_session || null;
+  const session = await verifyToken(env, token);
+  if (!session || session.role !== 'admin') return null;
+  return session;
+}
+
+async function readJson(req: Request): Promise<Record<string, unknown>> {
+  try {
+    return (await req.json()) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+// =====================================================================
+// Main Cloudflare Worker Fetch Handler
+// =====================================================================
+export default {
+  async fetch(request: Request, env: WorkerEnv): Promise<Response> {
+    const url = new URL(request.url);
+    const pathname = url.pathname;
+
+    // Serve static frontend assets for all non-API routes
+    if (!pathname.startsWith('/api/')) {
+      return env.ASSETS.fetch(request);
+    }
+
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) && !verifyCsrf(request)) {
+      return json({ ok: false, error: 'Forbidden origin' }, 403);
+    }
+
+    const supa = getSupabase(env);
+    const supabaseUrl = (env.SUPABASE_URL || '').trim();
+    const supabaseAnonKey = (env.SUPABASE_ANON_KEY || '').trim();
+    const adminPasscodeEnv = (env.ADMIN_PASSCODE || '').trim();
+
+    // ---- Public Config (NEVER exposes service role key or admin passcode) ----
+    if (pathname === '/api/config/public' && request.method === 'GET') {
+      return json({
+        supabaseUrl: supabaseUrl && supabaseAnonKey ? supabaseUrl : '',
+        supabaseAnonKey: supabaseUrl && supabaseAnonKey ? supabaseAnonKey : '',
+        realtimeMode: supa ? 'supabase' : 'workers-no-db',
+      });
+    }
+
+    // ---- Public Site Settings & Recent Draws ----
+    if (pathname === '/api/site' && request.method === 'GET') {
+      return json({ ok: true, ...(await buildPublicPayload(supa)) });
+    }
+
+    // ---- Lightweight SSE Endpoint (instant sync handled via Supabase Realtime on Workers) ----
+    if (pathname === '/api/stream' && request.method === 'GET') {
+      const payload = await buildPublicPayload(supa);
+      const body = `event: site\ndata: ${JSON.stringify(payload)}\n\n`;
+      return new Response(body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache, no-transform',
+        },
+      });
+    }
+
+    // ---- Authoritative WinGo Draw Result ----
+    if (pathname === '/api/wingo/result' && request.method === 'GET') {
+      const mode = (url.searchParams.get('mode') || '30s') as WinGoMode;
+      const period = (url.searchParams.get('period') || '').trim();
+      if (!ALL_MODES.includes(mode) || !/^\d{10,24}$/.test(period)) {
+        return json({ ok: false, error: 'Invalid mode or period' }, 400);
+      }
+
+      if (supa) {
+        const { data: existing } = await supa
+          .from('l7_wingo_results')
+          .select('*')
+          .eq('mode', mode)
+          .eq('period', period)
+          .maybeSingle();
+
+        if (existing) {
+          return json({
+            ok: true,
+            result: {
+              period: String(existing.period),
+              number: Number(existing.number),
+              size: existing.size,
+              colors: existing.colors,
+              timestamp: new Date(String(existing.created_at)).toLocaleTimeString(),
+            },
+          });
+        }
+
+        const overrides = await getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(
+          supa,
+          'wingo_overrides',
+          {}
+        );
+        const ov = overrides[mode];
+        let num = safeRandomInt(10);
+        let isManipulated = false;
+
+        if (ov && (!ov.period || ov.period === period)) {
+          num = Math.max(0, Math.min(9, Math.floor(ov.number)));
+          isManipulated = true;
+          delete overrides[mode];
+          await setStateKey(supa, 'wingo_overrides', overrides);
+        }
+
+        const size = getSizeForNumber(num);
+        const colors = getColorsForNumber(num);
+
+        await supa.from('l7_wingo_results').upsert({
+          mode,
+          period,
+          number: num,
+          size,
+          colors,
+          is_manipulated: isManipulated,
+        });
+
+        // Settle all pending bets for this mode+period
+        const { data: pendingBets } = await supa
+          .from('l7_bets')
+          .select('*')
+          .eq('mode', mode)
+          .eq('period', period)
+          .eq('status', 'Pending');
+
+        if (pendingBets && pendingBets.length > 0) {
+          for (const b of pendingBets) {
+            const mult = evaluateSelectionWin(String(b.selection), num, size, colors);
+            const payout = mult > 0 ? Number((Number(b.amount) * mult).toFixed(2)) : 0;
+            await supa
+              .from('l7_bets')
+              .update({ status: payout > 0 ? 'Won' : 'Lost', payout })
+              .eq('id', b.id);
+
+            if (payout > 0) {
+              const { data: uRow } = await supa
+                .from('l7_users')
+                .select('balance')
+                .eq('id', b.user_id)
+                .maybeSingle();
+              if (uRow) {
+                await supa
+                  .from('l7_users')
+                  .update({ balance: Number((Number(uRow.balance) + payout).toFixed(2)) })
+                  .eq('id', b.user_id);
+              }
+              await supa.from('l7_transactions').insert({
+                id: makeOrderNo('WIN'),
+                user_id: b.user_id,
+                type: 'Game Win',
+                method: `WinGo ${mode}`,
+                amount: payout,
+                status: 'Completed',
+                note: `WinGo ${mode} payout for period ${period} (Result #${num})`,
+              });
+            }
+          }
+        }
+
+        return json({
+          ok: true,
+          result: { period, number: num, size, colors, timestamp: new Date().toLocaleTimeString() },
+        });
+      }
+
+      const fallbackNum = safeRandomInt(10);
+      return json({
+        ok: true,
+        result: {
+          period,
+          number: fallbackNum,
+          size: getSizeForNumber(fallbackNum),
+          colors: getColorsForNumber(fallbackNum),
+          timestamp: new Date().toLocaleTimeString(),
+        },
+      });
+    }
+
+    // ---- Crash Next Target ----
+    if (pathname === '/api/crash/next-target' && request.method === 'POST') {
+      if (!supa) return json({ ok: true, forcedCrashPoint: null, hardMode: true });
+      const crash = await getStateKey<CrashAdminControl>(supa, 'crash_control', {
+        nextCrashPoint: null,
+        hardMode: true,
+        updatedAt: new Date().toISOString(),
+      });
+      if (crash.nextCrashPoint !== null) {
+        const forced = crash.nextCrashPoint;
+        crash.nextCrashPoint = null;
+        crash.updatedAt = new Date().toISOString();
+        await setStateKey(supa, 'crash_control', crash);
+        return json({ ok: true, forcedCrashPoint: forced, hardMode: crash.hardMode });
+      }
+      return json({ ok: true, forcedCrashPoint: null, hardMode: crash.hardMode });
+    }
+
+    // =====================================================================
+    // User Auth Endpoints
+    // =====================================================================
+    if (pathname === '/api/auth/me' && request.method === 'GET') {
+      const auth = await getAuthUser(request, env, supa);
+      if (!auth || !supa) {
+        return json({ ok: true, user: null, transactions: [], bets: [] });
+      }
+      const [txRes, betRes] = await Promise.all([
+        supa.from('l7_transactions').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
+        supa.from('l7_bets').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
+      ]);
+      return json({
+        ok: true,
+        user: toSafeUser(auth.user),
+        impersonatedByAdmin: Boolean(auth.session.impersonatedByAdmin),
+        transactions: (txRes.data || []).map((t) => ({
+          id: t.id,
+          type: t.type,
+          method: t.method,
+          channel: t.channel || undefined,
+          amount: Number(t.amount),
+          receivedAmount: t.received_amount !== null ? Number(t.received_amount) : undefined,
+          status: t.status,
+          timestamp: formatTs(t.created_at),
+          note: t.note || '',
+          remark: t.remark || '',
+        })),
+        bets: (betRes.data || []).map((b) => ({
+          id: b.id,
+          mode: b.mode,
+          period: b.period,
+          selection: b.selection,
+          multiplier: Number(b.multiplier),
+          amount: Number(b.amount),
+          status: b.status,
+          payout: Number(b.payout),
+          timestamp: formatTs(b.created_at),
+        })),
+      });
+    }
+
+    if (pathname === '/api/auth/register' && request.method === 'POST') {
+      if (!supa) return json({ ok: false, error: 'Database not configured. Add Supabase env vars.' }, 503);
+      const siteRaw = await getStateKey<Partial<SiteSettings>>(supa, 'site_settings', {});
+      const site = { ...createDefaultSite(), ...siteRaw };
+      if (!site.registrationEnabled) {
+        return json({ ok: false, error: 'Registration is currently paused by admin.' }, 403);
+      }
+
+      const body = await readJson(request);
+      const phone = String(body.phone || '').replace(/\s+/g, '');
+      const password = String(body.password || '');
+      const confirmPassword = String(body.confirmPassword || '');
+      const inviteCodeRaw = String(body.inviteCode || '').trim();
+
+      if (!/^[0-9+]{8,15}$/.test(phone)) {
+        return json({ ok: false, error: 'Please enter a valid phone number (8-15 digits).' }, 400);
+      }
+      if (password.length < 6) {
+        return json({ ok: false, error: 'Password must be at least 6 characters.' }, 400);
+      }
+      if (password !== confirmPassword) {
+        return json({ ok: false, error: 'Password and Confirm Password do not match.' }, 400);
+      }
+
+      const { data: existing } = await supa.from('l7_users').select('id').eq('phone', phone).maybeSingle();
+      if (existing) {
+        return json({ ok: false, error: 'This phone number is already registered.' }, 409);
+      }
+
+      const id = String(100000 + safeRandomInt(900000));
+      const nowIso = new Date().toISOString();
+      const newUser: UserRow = {
+        id,
+        username: `User${id}`,
+        phone,
+        password_hash: await hashPassword(password),
+        vip_level: 1,
+        exp: 0,
+        invite_code: `L7${id}${100 + safeRandomInt(900)}`,
+        referred_by: inviteCodeRaw || site.defaultInviteCode || null,
+        balance: 0,
+        total_deposit: 0,
+        total_withdraw: 0,
+        has_deposited: false,
+        is_banned: false,
+        ban_reason: null,
+        last_login_at: nowIso,
+        created_at: nowIso,
+      };
+
+      const { error } = await supa.from('l7_users').insert(newUser);
+      if (error) return json({ ok: false, error: error.message }, 500);
+
+      const token = await signToken(env, { sub: newUser.id, role: 'user' });
+      return json(
+        { ok: true, user: toSafeUser(newUser), token },
+        201,
+        { 'Set-Cookie': buildCookieHeader('l7_user_session', token, 60 * 60 * 24 * 7, request) }
+      );
+    }
+
+    if (pathname === '/api/auth/login' && request.method === 'POST') {
+      if (!supa) return json({ ok: false, error: 'Database not configured. Add Supabase env vars.' }, 503);
+      const body = await readJson(request);
+      const phone = String(body.phone || '').replace(/\s+/g, '');
+      const password = String(body.password || '');
+
+      const { data: user } = await supa.from('l7_users').select('*').eq('phone', phone).maybeSingle();
+      if (!user || !(await verifyPassword(password, String(user.password_hash)))) {
+        return json({ ok: false, error: 'Invalid phone number or password.' }, 401);
+      }
+      if (user.is_banned) {
+        return json(
+          {
+            ok: false,
+            error: user.ban_reason
+              ? `Your account is banned: ${user.ban_reason}`
+              : 'Your account has been banned by administrator.',
+          },
+          403
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      await supa.from('l7_users').update({ last_login_at: nowIso }).eq('id', user.id);
+
+      const [txRes, betRes] = await Promise.all([
+        supa.from('l7_transactions').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(100),
+        supa.from('l7_bets').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(100),
+      ]);
+
+      const token = await signToken(env, { sub: user.id, role: 'user' });
+      return json(
+        {
+          ok: true,
+          user: toSafeUser({ ...(user as UserRow), last_login_at: nowIso }),
+          token,
+          transactions: (txRes.data || []).map((t) => ({
+            id: t.id,
+            type: t.type,
+            method: t.method,
+            channel: t.channel || undefined,
+            amount: Number(t.amount),
+            status: t.status,
+            timestamp: formatTs(t.created_at),
+            note: t.note || '',
+          })),
+          bets: (betRes.data || []).map((b) => ({
+            id: b.id,
+            mode: b.mode,
+            period: b.period,
+            selection: b.selection,
+            multiplier: Number(b.multiplier),
+            amount: Number(b.amount),
+            status: b.status,
+            payout: Number(b.payout),
+            timestamp: formatTs(b.created_at),
+          })),
+        },
+        200,
+        { 'Set-Cookie': buildCookieHeader('l7_user_session', token, 60 * 60 * 24 * 7, request) }
+      );
+    }
+
+    if (pathname === '/api/auth/logout' && request.method === 'POST') {
+      return json({ ok: true }, 200, {
+        'Set-Cookie': buildCookieHeader('l7_user_session', '', 0, request),
+      });
+    }
+
+    // =====================================================================
+    // User Wallet & Bets Routes
+    // =====================================================================
+    if (pathname.startsWith('/api/wallet/') || pathname.startsWith('/api/bets/')) {
+      const auth = await getAuthUser(request, env, supa);
+      if (!auth || !supa) return json({ ok: false, error: 'Please sign in first.' }, 401);
+      const user = auth.user;
+      if (user.is_banned && !auth.session.impersonatedByAdmin) {
+        return json({ ok: false, error: user.ban_reason || 'Your account is banned.' }, 403);
+      }
+
+      const body = await readJson(request);
+      const siteRaw = await getStateKey<Partial<SiteSettings>>(supa, 'site_settings', {});
+      const site = { ...createDefaultSite(), ...siteRaw };
+
+      if (pathname === '/api/wallet/deposit' && request.method === 'POST') {
+        if (!site.depositsEnabled) return json({ ok: false, error: 'Deposits are paused by admin.' }, 403);
+        const amount = Number(body.amount);
+        const method = String(body.method || 'bKash').slice(0, 40);
+        const channel = String(body.channel || 'Official').slice(0, 60);
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 5_000_000) {
+          return json({ ok: false, error: 'Invalid deposit amount.' }, 400);
+        }
+        const received = method.toLowerCase().includes('usdt') ? Number((amount * 1.02).toFixed(2)) : null;
+        const credited = received ?? amount;
+        const nextBalance = Number((Number(user.balance) + credited).toFixed(2));
+        const nextDeposit = Number((Number(user.total_deposit) + credited).toFixed(2));
+
+        await supa
+          .from('l7_users')
+          .update({ balance: nextBalance, total_deposit: nextDeposit, has_deposited: true })
+          .eq('id', user.id);
+
+        const txId = makeOrderNo('RC');
+        await supa.from('l7_transactions').insert({
+          id: txId,
+          user_id: user.id,
+          type: 'Deposit',
+          method,
+          channel,
+          amount,
+          received_amount: received,
+          status: 'Completed',
+          note: `${method} (${channel}) deposit credited`,
+        });
+
+        return json({
+          ok: true,
+          user: toSafeUser({ ...user, balance: nextBalance, total_deposit: nextDeposit, has_deposited: true }),
+        });
+      }
+
+      if (pathname === '/api/wallet/withdraw' && request.method === 'POST') {
+        if (!site.withdrawalsEnabled) return json({ ok: false, error: 'Withdrawals are paused by admin.' }, 403);
+        const amount = Number(body.amount);
+        const method = String(body.method || 'bKash').slice(0, 40);
+        const account = String(body.account || '').slice(0, 80);
+        if (!Number.isFinite(amount) || amount <= 0 || amount > Number(user.balance)) {
+          return json({ ok: false, error: 'Insufficient wallet balance.' }, 400);
+        }
+        const nextBalance = Number((Number(user.balance) - amount).toFixed(2));
+        const nextWithdraw = Number((Number(user.total_withdraw) + amount).toFixed(2));
+
+        await supa
+          .from('l7_users')
+          .update({ balance: nextBalance, total_withdraw: nextWithdraw })
+          .eq('id', user.id);
+
+        await supa.from('l7_transactions').insert({
+          id: makeOrderNo('WD'),
+          user_id: user.id,
+          type: 'Withdraw',
+          method,
+          channel: account,
+          amount,
+          status: 'Pending',
+          note: `${method} withdrawal to ${account}`,
+        });
+
+        return json({
+          ok: true,
+          user: toSafeUser({ ...user, balance: nextBalance, total_withdraw: nextWithdraw }),
+        });
+      }
+
+      if (pathname === '/api/bets/wingo' && request.method === 'POST') {
+        if (!site.wingoEnabled) return json({ ok: false, error: 'WinGo is paused by admin.' }, 403);
+        if (!user.has_deposited) return json({ ok: false, error: 'Please deposit first.' }, 400);
+        const mode = String(body.mode || '30s') as WinGoMode;
+        const period = String(body.period || '').trim();
+        const selection = String(body.selection || '').slice(0, 20);
+        const multiplier = Math.max(1, Math.min(1000, Math.floor(Number(body.multiplier || 1))));
+        const amount = Number(body.amount);
+
+        if (!ALL_MODES.includes(mode) || !/^\d{10,24}$/.test(period) || !Number.isFinite(amount) || amount <= 0 || amount > Number(user.balance)) {
+          return json({ ok: false, error: 'Invalid bet or insufficient balance.' }, 400);
+        }
+
+        const nextBalance = Number((Number(user.balance) - amount).toFixed(2));
+        const nextExp = Number(user.exp) + Math.round(amount * 10);
+        await supa.from('l7_users').update({ balance: nextBalance, exp: nextExp }).eq('id', user.id);
+
+        await supa.from('l7_bets').insert({
+          id: makeOrderNo('BET'),
+          user_id: user.id,
+          mode,
+          period,
+          selection,
+          multiplier,
+          amount,
+          status: 'Pending',
+          payout: 0,
+        });
+
+        await supa.from('l7_transactions').insert({
+          id: makeOrderNo('PLY'),
+          user_id: user.id,
+          type: 'Game Play',
+          method: `WinGo ${mode}`,
+          amount,
+          status: 'Completed',
+          note: `Entry on ${selection} (x${multiplier}) · ${period}`,
+        });
+
+        return json({ ok: true, user: toSafeUser({ ...user, balance: nextBalance, exp: nextExp }) });
+      }
+
+      if (pathname === '/api/bets/sync-tx' && request.method === 'POST') {
+        const kind = String(body.kind || '');
+        const amount = Number(body.amount);
+        const method = String(body.method || 'Game').slice(0, 50);
+        const note = String(body.note || '').slice(0, 140);
+        if (!['bet', 'win', 'refund'].includes(kind) || !Number.isFinite(amount) || amount <= 0) {
+          return json({ ok: false, error: 'Invalid payload.' }, 400);
+        }
+        let nextBalance = Number(user.balance);
+        let nextExp = Number(user.exp);
+        if (kind === 'bet') {
+          if (amount > nextBalance) return json({ ok: false, error: 'Insufficient balance.' }, 400);
+          nextBalance = Number((nextBalance - amount).toFixed(2));
+          nextExp += Math.max(1, Math.round(amount * 10));
+        } else {
+          nextBalance = Number((nextBalance + amount).toFixed(2));
+        }
+        await supa.from('l7_users').update({ balance: nextBalance, exp: nextExp }).eq('id', user.id);
+        await supa.from('l7_transactions').insert({
+          id: makeOrderNo(kind === 'bet' ? 'GMB' : kind === 'win' ? 'GMW' : 'GMR'),
+          user_id: user.id,
+          type: kind === 'bet' ? 'Game Play' : kind === 'win' ? 'Game Win' : 'Bonus',
+          method,
+          amount,
+          status: 'Completed',
+          note,
+        });
+        return json({ ok: true, user: toSafeUser({ ...user, balance: nextBalance, exp: nextExp }) });
+      }
+    }
+
+    // =====================================================================
+    // Admin Auth Endpoints
+    // =====================================================================
+    if (pathname === '/api/admin/status' && request.method === 'GET') {
+      const admin = await getAuthAdmin(request, env);
+      const savedAuth = await getStateKey<{ hash?: string }>(supa, 'admin_auth', {});
+      return json({
+        ok: true,
+        authenticated: Boolean(admin),
+        needsSetup: !adminPasscodeEnv && !savedAuth.hash,
+        usingEnvPasscode: Boolean(adminPasscodeEnv),
+        storageMode: supa ? 'supabase' : 'workers-no-db',
+      });
+    }
+
+    if (pathname === '/api/admin/setup' && request.method === 'POST') {
+      if (!supa) {
+        return json(
+          { ok: false, error: 'Add SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY in Cloudflare Variables & Secrets first.' },
+          503
+        );
+      }
+      const savedAuth = await getStateKey<{ hash?: string }>(supa, 'admin_auth', {});
+      if (adminPasscodeEnv || savedAuth.hash) {
+        return json({ ok: false, error: 'Admin password is already configured.' }, 403);
+      }
+      const body = await readJson(request);
+      const password = String(body.password || '');
+      const confirmPassword = String(body.confirmPassword || '');
+      if (password.length < 6) return json({ ok: false, error: 'Minimum 6 characters required.' }, 400);
+      if (password !== confirmPassword) return json({ ok: false, error: 'Passwords do not match.' }, 400);
+
+      const hash = await hashPassword(password);
+      await setStateKey(supa, 'admin_auth', { hash });
+      const token = await signToken(env, { sub: 'admin', role: 'admin' }, 60 * 60 * 12);
+      return json({ ok: true, token }, 200, {
+        'Set-Cookie': buildCookieHeader('l7_admin_session', token, 60 * 60 * 12, request),
+      });
+    }
+
+    if (pathname === '/api/admin/login' && request.method === 'POST') {
+      const body = await readJson(request);
+      const password = String(body.password || '');
+      if (!password) return json({ ok: false, error: 'Enter admin password.' }, 400);
+
+      let valid = false;
+      if (adminPasscodeEnv) {
+        valid = await verifyPlainSecret(password, adminPasscodeEnv);
+      } else {
+        const savedAuth = await getStateKey<{ hash?: string }>(supa, 'admin_auth', {});
+        if (!savedAuth.hash) return json({ ok: false, error: 'Complete initial admin setup first.' }, 400);
+        valid = await verifyPassword(password, savedAuth.hash);
+      }
+      if (!valid) return json({ ok: false, error: 'Incorrect admin password.' }, 401);
+
+      const token = await signToken(env, { sub: 'admin', role: 'admin' }, 60 * 60 * 12);
+      return json({ ok: true, token }, 200, {
+        'Set-Cookie': buildCookieHeader('l7_admin_session', token, 60 * 60 * 12, request),
+      });
+    }
+
+    if (pathname === '/api/admin/logout' && request.method === 'POST') {
+      return json({ ok: true }, 200, {
+        'Set-Cookie': buildCookieHeader('l7_admin_session', '', 0, request),
+      });
+    }
+
+    // =====================================================================
+    // Protected Admin Controller Endpoints
+    // =====================================================================
+    if (pathname.startsWith('/api/admin/')) {
+      const admin = await getAuthAdmin(request, env);
+      if (!admin) return json({ ok: false, error: 'Admin authentication required.' }, 401);
+      if (!supa) {
+        return json(
+          { ok: false, error: 'Supabase is not connected yet. Set SUPABASE_URL, SUPABASE_ANON_KEY & SUPABASE_SERVICE_ROLE_KEY.' },
+          503
+        );
+      }
+
+      const body = request.method === 'POST' ? await readJson(request) : {};
+
+      if (pathname === '/api/admin/overview' && request.method === 'GET') {
+        const [usersRes, txRes, betRes, siteRaw, wingoOverrides, crashControl] = await Promise.all([
+          supa.from('l7_users').select('*').order('created_at', { ascending: false }),
+          supa.from('l7_transactions').select('*').order('created_at', { ascending: false }).limit(200),
+          supa.from('l7_bets').select('*').order('created_at', { ascending: false }).limit(200),
+          getStateKey<Partial<SiteSettings>>(supa, 'site_settings', {}),
+          getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(supa, 'wingo_overrides', {}),
+          getStateKey<CrashAdminControl>(supa, 'crash_control', {
+            nextCrashPoint: null,
+            hardMode: true,
+            updatedAt: new Date().toISOString(),
+          }),
+        ]);
+
+        const users = (usersRes.data || []) as UserRow[];
+        const userMap = new Map(users.map((u) => [u.id, u]));
+        const txs = txRes.data || [];
+        const bets = betRes.data || [];
+
+        return json({
+          ok: true,
+          stats: {
+            totalUsers: users.length,
+            totalDepositUsers: users.filter((u) => u.has_deposited || Number(u.total_deposit) > 0).length,
+            bannedUsers: users.filter((u) => u.is_banned).length,
+            totalDepositAmount: Number(users.reduce((s, u) => s + Number(u.total_deposit || 0), 0).toFixed(2)),
+            totalWithdrawAmount: Number(users.reduce((s, u) => s + Number(u.total_withdraw || 0), 0).toFixed(2)),
+            totalUserBalances: Number(users.reduce((s, u) => s + Number(u.balance || 0), 0).toFixed(2)),
+            totalBetsCount: bets.length,
+            pendingWithdrawCount: txs.filter(
+              (t) => t.type === 'Withdraw' && String(t.status).toLowerCase().includes('pending')
+            ).length,
+          },
+          users: users.map(toSafeUser),
+          transactions: txs.map((t) => ({
+            id: t.id,
+            userId: t.user_id,
+            username: userMap.get(t.user_id)?.username || t.user_id,
+            phone: userMap.get(t.user_id)?.phone || '',
+            type: t.type,
+            method: t.method,
+            channel: t.channel || undefined,
+            amount: Number(t.amount),
+            status: t.status,
+            timestamp: formatTs(t.created_at),
+            note: t.note || '',
+          })),
+          bets: bets.map((b) => ({
+            id: b.id,
+            userId: b.user_id,
+            username: userMap.get(b.user_id)?.username || b.user_id,
+            mode: b.mode,
+            period: b.period,
+            selection: b.selection,
+            multiplier: Number(b.multiplier),
+            amount: Number(b.amount),
+            status: b.status,
+            payout: Number(b.payout),
+            timestamp: formatTs(b.created_at),
+          })),
+          site: { ...createDefaultSite(), ...siteRaw },
+          wingoOverrides,
+          crashControl,
+          storageMode: 'supabase',
+          supabaseConfigured: true,
+          supabaseUrlPresent: Boolean(supabaseUrl),
+          supabaseAnonPresent: Boolean(supabaseAnonKey),
+          supabaseServicePresent: Boolean(env.SUPABASE_SERVICE_ROLE_KEY),
+          adminPasscodeFromEnv: Boolean(adminPasscodeEnv),
+        });
+      }
+
+      if (pathname === '/api/admin/wingo/override' && request.method === 'POST') {
+        const mode = String(body.mode || '30s') as WinGoMode;
+        if (!ALL_MODES.includes(mode)) return json({ ok: false, error: 'Invalid mode.' }, 400);
+        const overrides = await getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(
+          supa,
+          'wingo_overrides',
+          {}
+        );
+        const rawNum = body.number;
+        if (rawNum === null || rawNum === undefined || rawNum === '') {
+          delete overrides[mode];
+        } else {
+          const num = Math.floor(Number(rawNum));
+          if (!Number.isFinite(num) || num < 0 || num > 9) {
+            return json({ ok: false, error: 'Number must be 0–9.' }, 400);
+          }
+          overrides[mode] = {
+            mode,
+            number: num,
+            period: body.period ? String(body.period).trim() : null,
+            setAt: new Date().toISOString(),
+          };
+        }
+        await setStateKey(supa, 'wingo_overrides', overrides);
+        return json({ ok: true, wingoOverrides: overrides });
+      }
+
+      if (pathname === '/api/admin/crash/control' && request.method === 'POST') {
+        const current = await getStateKey<CrashAdminControl>(supa, 'crash_control', {
+          nextCrashPoint: null,
+          hardMode: true,
+          updatedAt: new Date().toISOString(),
+        });
+        if (body.nextCrashPoint === null || body.nextCrashPoint === undefined || body.nextCrashPoint === '') {
+          current.nextCrashPoint = null;
+        } else {
+          const v = Number(body.nextCrashPoint);
+          if (!Number.isFinite(v) || v < 1 || v > 500) {
+            return json({ ok: false, error: 'Crash point must be between 1.00 and 500.' }, 400);
+          }
+          current.nextCrashPoint = Number(v.toFixed(2));
+        }
+        if (typeof body.hardMode === 'boolean') current.hardMode = body.hardMode;
+        current.updatedAt = new Date().toISOString();
+        await setStateKey(supa, 'crash_control', current);
+        return json({ ok: true, crashControl: current });
+      }
+
+      if (pathname === '/api/admin/site' && request.method === 'POST') {
+        const siteRaw = await getStateKey<Partial<SiteSettings>>(supa, 'site_settings', {});
+        const next: SiteSettings = { ...createDefaultSite(), ...siteRaw };
+
+        if (typeof body.siteName === 'string' && body.siteName.trim()) next.siteName = body.siteName.trim().slice(0, 40);
+        if (typeof body.announcementText === 'string') next.announcementText = body.announcementText.trim().slice(0, 400);
+        if (typeof body.announcementTitle === 'string') next.announcementTitle = body.announcementTitle.trim().slice(0, 100);
+        if (typeof body.announcementDetail === 'string') next.announcementDetail = body.announcementDetail.trim().slice(0, 1000);
+        if (typeof body.maintenanceMessage === 'string') next.maintenanceMessage = body.maintenanceMessage.trim().slice(0, 300);
+        if (typeof body.defaultInviteCode === 'string') next.defaultInviteCode = body.defaultInviteCode.trim().slice(0, 32);
+
+        for (const k of [
+          'maintenanceMode',
+          'registrationEnabled',
+          'depositsEnabled',
+          'withdrawalsEnabled',
+          'wingoEnabled',
+          'crashEnabled',
+          'superAceEnabled',
+        ] as (keyof SiteSettings)[]) {
+          if (typeof body[k] === 'boolean') (next as unknown as Record<string, unknown>)[k] = body[k];
+        }
+        if (body.minDeposit !== undefined && Number.isFinite(Number(body.minDeposit))) {
+          next.minDeposit = Math.max(1, Number(body.minDeposit));
+        }
+        if (body.minWithdraw !== undefined && Number.isFinite(Number(body.minWithdraw))) {
+          next.minWithdraw = Math.max(1, Number(body.minWithdraw));
+        }
+        if (Array.isArray(body.banners)) {
+          next.banners = body.banners.slice(0, 12).map((b: Partial<HomeBannerItem>, idx: number) => ({
+            id: String(b.id || `banner-${Date.now()}-${idx}`).slice(0, 60),
+            src: sanitizeSafeUrl(String(b.src || ''), '/assets/banners/home_video_banner.png'),
+            alt: String(b.alt || 'Homepage Banner').slice(0, 160),
+            to: sanitizeSafeUrl(String(b.to || '/activity'), '/activity'),
+            active: b.active !== false,
+          }));
+        }
+        next.updatedAt = new Date().toISOString();
+        await setStateKey(supa, 'site_settings', next);
+        return json({ ok: true, site: next });
+      }
+
+      // User dynamic routes: /api/admin/users/:id/(balance|ban|update|impersonate)
+      const userMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/(balance|ban|update|impersonate)$/);
+      if (userMatch && request.method === 'POST') {
+        const [, targetId, action] = userMatch;
+        const { data: uData } = await supa.from('l7_users').select('*').eq('id', targetId).maybeSingle();
+        if (!uData) return json({ ok: false, error: 'User not found.' }, 404);
+        const u = uData as UserRow;
+
+        if (action === 'balance') {
+          const mode = String(body.mode || 'add');
+          const amt = Number(body.amount);
+          const note = String(body.note || 'Admin adjustment').slice(0, 140);
+          if (!Number.isFinite(amt) || amt < 0) return json({ ok: false, error: 'Invalid amount.' }, 400);
+
+          let nextBal = Number(u.balance);
+          let nextDep = Number(u.total_deposit);
+          let hasDep = Boolean(u.has_deposited);
+          let delta = 0;
+
+          if (mode === 'add') {
+            delta = amt;
+            nextBal = Number((nextBal + amt).toFixed(2));
+            if (body.countAsDeposit) {
+              hasDep = true;
+              nextDep = Number((nextDep + amt).toFixed(2));
+            }
+          } else if (mode === 'deduct') {
+            nextBal = Math.max(0, Number((nextBal - amt).toFixed(2)));
+            delta = nextBal - Number(u.balance);
+          } else {
+            delta = Number((amt - nextBal).toFixed(2));
+            nextBal = Number(amt.toFixed(2));
+          }
+
+          await supa
+            .from('l7_users')
+            .update({ balance: nextBal, total_deposit: nextDep, has_deposited: hasDep })
+            .eq('id', u.id);
+
+          await supa.from('l7_transactions').insert({
+            id: makeOrderNo('ADM'),
+            user_id: u.id,
+            type: delta >= 0 ? 'Bonus' : 'Withdraw',
+            method: 'Admin Control',
+            amount: Math.abs(Number(delta.toFixed(2))),
+            status: 'Completed',
+            note,
+          });
+          return json({
+            ok: true,
+            user: toSafeUser({ ...u, balance: nextBal, total_deposit: nextDep, has_deposited: hasDep }),
+          });
+        }
+
+        if (action === 'ban') {
+          const banned = Boolean(body.banned);
+          const reason = banned ? String(body.reason || 'Policy violation').slice(0, 180) : null;
+          await supa.from('l7_users').update({ is_banned: banned, ban_reason: reason }).eq('id', u.id);
+          return json({ ok: true, user: toSafeUser({ ...u, is_banned: banned, ban_reason: reason }) });
+        }
+
+        if (action === 'update') {
+          const patch: Record<string, unknown> = {};
+          if (typeof body.username === 'string' && body.username.trim()) patch.username = body.username.trim().slice(0, 40);
+          if (typeof body.phone === 'string' && /^[0-9+]{8,15}$/.test(body.phone.trim())) patch.phone = body.phone.trim();
+          if (body.vipLevel !== undefined) patch.vip_level = Math.max(0, Math.min(10, Math.floor(Number(body.vipLevel))));
+          if (body.exp !== undefined) patch.exp = Math.max(0, Math.floor(Number(body.exp)));
+          if (typeof body.hasDeposited === 'boolean') patch.has_deposited = body.hasDeposited;
+          if (typeof body.newPassword === 'string' && body.newPassword.length >= 6) {
+            patch.password_hash = await hashPassword(body.newPassword);
+          }
+          await supa.from('l7_users').update(patch).eq('id', u.id);
+          return json({ ok: true });
+        }
+
+        if (action === 'impersonate') {
+          const token = await signToken(env, { sub: u.id, role: 'user', impersonatedByAdmin: true }, 60 * 60 * 2);
+          const [txRes, betRes] = await Promise.all([
+            supa.from('l7_transactions').select('*').eq('user_id', u.id).order('created_at', { ascending: false }).limit(100),
+            supa.from('l7_bets').select('*').eq('user_id', u.id).order('created_at', { ascending: false }).limit(100),
+          ]);
+          return json(
+            {
+              ok: true,
+              user: toSafeUser(u),
+              token,
+              transactions: (txRes.data || []).map((t) => ({
+                id: t.id,
+                type: t.type,
+                method: t.method,
+                amount: Number(t.amount),
+                status: t.status,
+                timestamp: formatTs(t.created_at),
+                note: t.note || '',
+              })),
+              bets: (betRes.data || []).map((b) => ({
+                id: b.id,
+                mode: b.mode,
+                period: b.period,
+                selection: b.selection,
+                multiplier: Number(b.multiplier),
+                amount: Number(b.amount),
+                status: b.status,
+                payout: Number(b.payout),
+                timestamp: formatTs(b.created_at),
+              })),
+            },
+            200,
+            { 'Set-Cookie': buildCookieHeader('l7_user_session', token, 60 * 60 * 2, request) }
+          );
+        }
+      }
+
+      const txMatch = pathname.match(/^\/api\/admin\/transactions\/([^/]+)\/status$/);
+      if (txMatch && request.method === 'POST') {
+        const txId = txMatch[1];
+        const status = String(body.status || '');
+        if (!['Completed', 'Rejected', 'Pending'].includes(status)) {
+          return json({ ok: false, error: 'Invalid status.' }, 400);
+        }
+        const { data: tx } = await supa.from('l7_transactions').select('*').eq('id', txId).maybeSingle();
+        if (!tx) return json({ ok: false, error: 'Transaction not found.' }, 404);
+
+        await supa.from('l7_transactions').update({ status }).eq('id', txId);
+        if (tx.type === 'Withdraw' && tx.status === 'Pending' && status === 'Rejected') {
+          const { data: owner } = await supa
+            .from('l7_users')
+            .select('balance, total_withdraw')
+            .eq('id', tx.user_id)
+            .maybeSingle();
+          if (owner) {
+            await supa
+              .from('l7_users')
+              .update({
+                balance: Number((Number(owner.balance) + Number(tx.amount)).toFixed(2)),
+                total_withdraw: Math.max(0, Number((Number(owner.total_withdraw) - Number(tx.amount)).toFixed(2))),
+              })
+              .eq('id', tx.user_id);
+          }
+        }
+        return json({ ok: true });
+      }
+    }
+
+    return json({ ok: false, error: 'Not found' }, 404);
+  },
+};

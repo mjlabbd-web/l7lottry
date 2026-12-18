@@ -1,0 +1,412 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ShieldAlert } from 'lucide-react';
+import { AppShell } from '../components/AppShell';
+import { AnnouncementTicker } from '../components/AnnouncementTicker';
+import {
+  FiveDBannerArt,
+  K3BannerArt,
+  L7_LOGO_URL,
+  TrxBannerArt,
+  WinGoBannerArt,
+} from '../components/BrandIllustrations';
+import { ModalSheet } from '../components/ModalSheet';
+import { usePlatform } from '../context/PlatformContext';
+import { WinGoMode } from '../types/platform';
+
+type HomeCategory = 'all' | 'slots' | 'lottery' | 'sports' | 'casino' | 'crash';
+
+const HOME_BANNERS = [
+  {
+    src: '/assets/banners/home_video_banner.png',
+    alt: 'L7 LOTTERY Make A Video Content And Get Exciting Rewards',
+    to: '/activity',
+  },
+  {
+    src: '/assets/aistudio/IMG-20261216-WA0024_4a6a2808.jpg',
+    alt: 'L7 LOTTERY Welcome Banner',
+    to: '/promotion',
+  },
+];
+
+const L7_CRASH_ICON_URL = '/assets/aistudio/file_0000000081cc8208969eed376b703239_b36c89b1.png';
+
+const CATEGORY_TABS: { id: HomeCategory; label: string; icon: string }[] = [
+  { id: 'all', label: 'All', icon: '/assets/icons/cat_all.png' },
+  { id: 'slots', label: 'Slots', icon: '/assets/icons/cat_slots.png' },
+  { id: 'lottery', label: 'Lottery', icon: '/assets/icons/cat_lottery.png' },
+  { id: 'sports', label: 'Sports', icon: '/assets/icons/cat_sports.png' },
+  { id: 'casino', label: 'Casino', icon: '/assets/icons/cat_casino.png' },
+  { id: 'crash', label: 'Crash', icon: L7_CRASH_ICON_URL },
+];
+
+interface ExtraGameItem {
+  id: string;
+  title: string;
+  provider: string;
+  subtitle: string;
+  image: string;
+  category: Exclude<HomeCategory, 'all' | 'lottery' | 'crash'>;
+}
+
+const SLOTS_GAMES: ExtraGameItem[] = [
+  { id: 'super-ace', title: 'SUPER ACE', provider: 'JILI', subtitle: 'Golden Card Combo · RTP 97%', image: '/assets/games/slots_super_ace.png', category: 'slots' },
+  { id: 'go-rush', title: 'GO RUSH', provider: 'JILI', subtitle: 'Crash Rocket Multiplier', image: '/assets/games/slots_go_rush.png', category: 'slots' },
+  { id: '7up-7down', title: '7UP 7DOWN', provider: 'JILI', subtitle: 'Extra Pay Dice Classic', image: '/assets/games/slots_7up7down.png', category: 'slots' },
+  { id: 'fortune-gems', title: 'FORTUNE GEMS', provider: 'JILI', subtitle: 'Garuda Multiplier up to x15', image: '/assets/games/slots_fortune_gems.png', category: 'slots' },
+  { id: 'super-ace-deluxe', title: 'SUPER ACE DELUXE', provider: 'JILI', subtitle: 'Deluxe Golden Card Jackpot', image: '/assets/games/slots_super_ace_deluxe.png', category: 'slots' },
+  { id: 'money-coming', title: 'MONEY COMING', provider: 'JILI', subtitle: 'Classic 3-Reel Jackpot Spin', image: '/assets/games/slots_money_coming.png', category: 'slots' },
+];
+
+const SPORTS_GAMES: ExtraGameItem[] = [
+  { id: 'arbet-sports', title: 'ARBET SPORTS', provider: 'ARBET', subtitle: 'Cricket, Football & Live Odds', image: '/assets/games/sports_arbet.png', category: 'sports' },
+  { id: 'cmd-sports', title: 'CMD SPORTS', provider: 'CMD', subtitle: 'Asian Handicap & Live Match', image: '/assets/games/sports_cmd.png', category: 'sports' },
+  { id: 'saba-sports', title: 'SABA SPORTS', provider: 'SABA', subtitle: 'Football, Cricket & Esports', image: '/assets/games/sports_saba.png', category: 'sports' },
+  { id: 'im-sports', title: 'IM SPORTS', provider: 'IM', subtitle: 'Live Sportsbook & Parlays', image: '/assets/games/sports_im.png', category: 'sports' },
+];
+
+const CASINO_GAMES: ExtraGameItem[] = [
+  { id: 'dg-sicbo', title: 'SICBO', provider: 'DGCasino', subtitle: 'Live Dealer Classic SicBo', image: '/assets/games/casino_sicbo.png', category: 'casino' },
+  { id: 'dg-roulette', title: 'ROULETTE', provider: 'DGCasino', subtitle: 'Live Wheel & Straight Up Bets', image: '/assets/games/casino_roulette.png', category: 'casino' },
+  { id: 'dg-fantan', title: 'FAN TAN ROULETTE', provider: 'DGCasino', subtitle: 'Traditional Live Card & Fan Tan', image: '/assets/games/casino_fantan.png', category: 'casino' },
+  { id: 'dg-baccarat', title: 'BLOCKCHAIN BACCARAT', provider: 'DGCasino', subtitle: 'Provably Fair Live Baccarat', image: '/assets/games/casino_baccarat.png', category: 'casino' },
+  { id: 'dg-three-face', title: 'BLOCKCHAIN THREE FACE', provider: 'DGCasino', subtitle: 'High-Card Three Face Duel', image: '/assets/games/casino_three_face.png', category: 'casino' },
+  { id: 'dg-bull-fight', title: 'BLOCKCHIN BULL FIGHT', provider: 'DGCasino', subtitle: 'Fast Live Niu Niu Table', image: '/assets/games/casino_bull_fight.png', category: 'casino' },
+];
+
+export const HomePage: React.FC = () => {
+  const navigate = useNavigate();
+  const { hasDeposited, siteSettings, showToast } = usePlatform();
+
+  const [activeCategory, setActiveCategory] = useState<HomeCategory>('all');
+  const [bannerIndex, setBannerIndex] = useState(0);
+  const [selectedGame, setSelectedGame] = useState<ExtraGameItem | null>(null);
+
+  const liveBanners = siteSettings.banners.filter((b) => b.active && b.src);
+  const bannersToRender = liveBanners.length > 0 ? liveBanners : HOME_BANNERS;
+
+  useEffect(() => {
+    setBannerIndex((prev) => (prev >= bannersToRender.length ? 0 : prev));
+  }, [bannersToRender.length]);
+
+  useEffect(() => {
+    if (bannersToRender.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setBannerIndex((prev) => (prev + 1) % bannersToRender.length);
+    }, 5500);
+    return () => window.clearInterval(timer);
+  }, [bannersToRender.length]);
+
+  const currentBanner = bannersToRender[bannerIndex % bannersToRender.length] || HOME_BANNERS[0];
+
+  const handleExtraGameClick = (game: ExtraGameItem) => {
+    if (game.id === 'super-ace') {
+      navigate('/super-ace');
+      return;
+    }
+    setSelectedGame(game);
+  };
+
+  const renderExtraCategory = (title: string, items: ExtraGameItem[], countLabel?: string) => (
+    <section className="pt-1 space-y-2.5">
+      <div className="flex items-center justify-between px-0.5">
+        <div className="flex items-center gap-2">
+          <span className="w-1 h-4 rounded-full bg-[#38BDF8]" aria-hidden="true" />
+          <h2 className="text-base font-extrabold text-white">{title}</h2>
+        </div>
+        {countLabel && (
+          <span className="rounded-md bg-[#0C1338] border border-[#1D2C73] px-2 py-0.5 text-[11px] font-bold text-slate-300">
+            {countLabel}
+          </span>
+        )}
+      </div>
+
+      <div className="grid grid-cols-3 gap-2.5">
+        {items.map((game) => (
+          <button
+            key={game.id}
+            type="button"
+            onClick={() => handleExtraGameClick(game)}
+            aria-label={game.title}
+            className="w-full rounded-xl overflow-hidden shadow-md active:scale-[0.97] transition-transform cursor-pointer bg-[#151B42]"
+          >
+            <img
+              src={game.image}
+              alt={game.title}
+              draggable={false}
+              className="w-full h-auto block select-none"
+            />
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+
+  return (
+    <AppShell hideTopActions>
+      <div className="px-2.5 pt-2.5 pb-6 space-y-3 bg-[#060A1F]">
+        {/* Top Hero Banner + Category Strip */}
+        <div className="space-y-2">
+          <div className="relative rounded-2xl overflow-hidden shadow-md border border-[#1D2C73] bg-[#080D29]">
+            <button
+              type="button"
+              onClick={() => navigate(currentBanner.to)}
+              className="w-full block cursor-pointer active:scale-[0.99] transition-transform"
+            >
+              <img
+                src={currentBanner.src}
+                alt={currentBanner.alt}
+                referrerPolicy="no-referrer"
+                className="w-full h-auto block select-none"
+                draggable={false}
+              />
+            </button>
+
+            <div className="absolute bottom-2 left-3 flex items-center gap-1.5">
+              {bannersToRender.map((b, idx) => (
+                <button
+                  key={b.src + idx}
+                  type="button"
+                  onClick={() => setBannerIndex(idx)}
+                  aria-label={`Show banner ${idx + 1}`}
+                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                    idx === bannerIndex ? 'w-4 bg-[#FFC815]' : 'w-1.5 bg-white/60'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* 6-Category Strip matched to Deep Royal Navy + Gold Theme */}
+          <div className="rounded-xl bg-[#0C1338] border border-[#1D2C73] px-1.5 py-1.5 grid grid-cols-6 gap-1 shadow-md">
+            {CATEGORY_TABS.map((cat) => {
+              const active = activeCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setActiveCategory(cat.id)}
+                  className={`rounded-xl py-1.5 px-1 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                    active
+                      ? 'bg-gradient-to-b from-[#FFD13B] to-[#F59E0B] text-slate-950 shadow-[0_2px_10px_rgba(255,200,21,0.35)]'
+                      : 'bg-transparent text-[#DCE7FF] hover:bg-white/5'
+                  }`}
+                >
+                  <img
+                    src={cat.icon}
+                    alt={cat.label}
+                    draggable={false}
+                    className={`w-8 h-8 object-cover rounded-lg transition-transform ${
+                      active ? 'scale-105' : ''
+                    }`}
+                  />
+                  <span className="text-[11px] font-bold leading-none">{cat.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Announcement Ticker */}
+        <AnnouncementTicker />
+
+        {/* | Lottery Section (Win Go, K3, 5D Win, TRX Win) */}
+        {(activeCategory === 'all' || activeCategory === 'lottery') && (
+          <section className="pt-0.5 space-y-2.5">
+            <div className="flex items-center gap-2 px-0.5">
+              <span className="w-1 h-4 rounded-full bg-[#38BDF8]" aria-hidden="true" />
+              <h2 className="text-base font-extrabold text-white">Lottery</h2>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => navigate('/wingo')}
+                className="w-full rounded-2xl coral-banner-gradient border border-[#2E62D6]/50 px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+              >
+                <div className="space-y-1">
+                  <h3 className="text-lg font-extrabold text-white leading-tight">Win Go</h3>
+                  <p className="text-[11px] font-medium text-white/90 leading-snug">
+                    Guess Number
+                    <br />
+                    Green/Red/Violet to win
+                  </p>
+                </div>
+                <WinGoBannerArt />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate(`/wingo?mode=${WinGoMode.MIN_1}&game=K3`)}
+                className="w-full rounded-2xl coral-banner-gradient border border-[#2E62D6]/50 px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+              >
+                <div className="space-y-1">
+                  <h3 className="text-lg font-extrabold text-white leading-tight">K3</h3>
+                  <p className="text-[11px] font-medium text-white/90 leading-snug">
+                    Guess Number
+                    <br />
+                    Big/Small/Odd/Even
+                  </p>
+                </div>
+                <K3BannerArt />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate(`/wingo?mode=${WinGoMode.MIN_3}&game=5D`)}
+                className="w-full rounded-2xl coral-banner-gradient border border-[#2E62D6]/50 px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+              >
+                <div className="space-y-1">
+                  <h3 className="text-lg font-extrabold text-white leading-tight">5D Win</h3>
+                  <p className="text-[11px] font-medium text-white/90 leading-snug">
+                    Guess Number
+                    <br />
+                    Big/Small/Odd/Even
+                  </p>
+                </div>
+                <FiveDBannerArt />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate(`/wingo?mode=${WinGoMode.MIN_5}&game=TRX`)}
+                className="w-full rounded-2xl coral-banner-gradient border border-[#2E62D6]/50 px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+              >
+                <div className="space-y-1">
+                  <h3 className="text-lg font-extrabold text-white leading-tight">TRX Win</h3>
+                  <p className="text-[11px] font-medium text-white/90 leading-snug">
+                    Guess Number
+                    <br />
+                    Green/Red/Violet to win
+                  </p>
+                </div>
+                <TrxBannerArt />
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* | Slots Section */}
+        {(activeCategory === 'all' || activeCategory === 'slots') &&
+          renderExtraCategory('JILI Slots', SLOTS_GAMES, `ALL ${SLOTS_GAMES.length}`)}
+
+        {/* | Sports Section */}
+        {(activeCategory === 'all' || activeCategory === 'sports') &&
+          renderExtraCategory('Sports', SPORTS_GAMES, `ALL ${SPORTS_GAMES.length}`)}
+
+        {/* | Casino Section */}
+        {(activeCategory === 'all' || activeCategory === 'casino') &&
+          renderExtraCategory('DGCasino', CASINO_GAMES, `ALL ${CASINO_GAMES.length}`)}
+
+        {/* | Crash (L7 Crash Aviator) Section */}
+        {(activeCategory === 'all' || activeCategory === 'crash') && (
+          <section className="pt-1 space-y-2.5">
+            <div className="flex items-center justify-between px-0.5">
+              <div className="flex items-center gap-2">
+                <span className="w-1 h-4 rounded-full bg-[#22C55E]" aria-hidden="true" />
+                <h2 className="text-base font-extrabold text-white">Crash</h2>
+              </div>
+              <span className="rounded-md bg-[#0C1338] border border-[#1D2C73] px-2 py-0.5 text-[11px] font-bold text-slate-300">
+                ALL 1
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => navigate('/l7crash')}
+                aria-label="L7 Crash"
+                className="w-full rounded-xl overflow-hidden shadow-md active:scale-[0.97] transition-transform cursor-pointer bg-[#080D29] border border-[#22C55E]/35"
+              >
+                <img
+                  src={L7_CRASH_ICON_URL}
+                  alt="L7crash"
+                  draggable={false}
+                  className="w-full h-auto block select-none"
+                />
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* Add to Desktop Pill */}
+        <div className="pt-1 flex justify-center">
+          <button
+            type="button"
+            onClick={() =>
+              showToast('Use browser menu → Add to Home Screen for quick mobile access.', 'info')
+            }
+            className="inline-flex items-center gap-2 rounded-full l7-cta-gradient px-5 py-2 text-white text-xs font-bold shadow-md cursor-pointer"
+          >
+            <img
+              src={L7_LOGO_URL}
+              alt="L7"
+              referrerPolicy="no-referrer"
+              className="w-5 h-5 rounded-md object-cover"
+            />
+            <span>Add to Desktop</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Game Preview / Launch Sheet for Slots, Sports, Casino & PVC */}
+      <ModalSheet
+        open={Boolean(selectedGame)}
+        onClose={() => setSelectedGame(null)}
+        title={selectedGame ? `${selectedGame.title} (${selectedGame.provider})` : 'Game Lobby'}
+      >
+        {selectedGame && (
+          <div className="space-y-4 text-xs text-slate-300">
+            <div className="rounded-xl bg-[#0C1338] border border-[#1D2C73] p-3.5 flex items-center gap-3">
+              <img
+                src={selectedGame.image}
+                alt={selectedGame.title}
+                className="w-12 h-16 rounded-lg object-cover shrink-0 shadow-xs"
+              />
+              <div>
+                <div className="text-sm font-extrabold text-white">{selectedGame.title}</div>
+                <div className="text-slate-300 mt-0.5">{selectedGame.subtitle}</div>
+              </div>
+            </div>
+
+            {!hasDeposited ? (
+              <div className="rounded-xl bg-amber-500/10 border border-amber-400/40 p-3 flex items-start gap-2 text-amber-200">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+                <span>Please make a deposit first before entering live betting tables.</span>
+              </div>
+            ) : null}
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedGame(null);
+                  navigate('/deposit');
+                }}
+                className="py-2.5 rounded-full border border-[#38BDF8]/60 text-[#60C5FF] font-bold cursor-pointer"
+              >
+                Deposit
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!hasDeposited) {
+                    showToast('Please make a deposit first before playing.', 'error');
+                    setSelectedGame(null);
+                    navigate('/deposit');
+                    return;
+                  }
+                  showToast(`${selectedGame.title} Demo Lobby launched!`, 'success');
+                  setSelectedGame(null);
+                }}
+                className="py-2.5 rounded-full l7-cta-gradient text-white font-bold cursor-pointer"
+              >
+                Play Now
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalSheet>
+    </AppShell>
+  );
+};

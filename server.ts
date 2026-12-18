@@ -1,0 +1,1839 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import dotenv from 'dotenv';
+import express, { Request, Response, NextFunction } from 'express';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { createServer as createViteServer } from 'vite';
+
+dotenv.config();
+
+// =====================================================================
+// Types
+// =====================================================================
+type WinGoMode = '30s' | '1m' | '3m' | '5m';
+
+interface HomeBannerItem {
+  id: string;
+  src: string;
+  alt: string;
+  to: string;
+  active: boolean;
+}
+
+interface SiteSettings {
+  siteName: string;
+  announcementText: string;
+  announcementTitle: string;
+  announcementDetail: string;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  registrationEnabled: boolean;
+  depositsEnabled: boolean;
+  withdrawalsEnabled: boolean;
+  wingoEnabled: boolean;
+  crashEnabled: boolean;
+  superAceEnabled: boolean;
+  defaultInviteCode: string;
+  minDeposit: number;
+  minWithdraw: number;
+  banners: HomeBannerItem[];
+  updatedAt: string;
+}
+
+interface WinGoOverrideEntry {
+  mode: WinGoMode;
+  number: number;
+  period?: string | null;
+  setAt: string;
+}
+
+interface CrashAdminControl {
+  nextCrashPoint: number | null;
+  hardMode: boolean;
+  updatedAt: string;
+}
+
+interface StoredUser {
+  id: string;
+  username: string;
+  phone: string;
+  passwordHash: string;
+  vipLevel: number;
+  exp: number;
+  inviteCode: string;
+  referredBy: string | null;
+  balance: number;
+  totalDeposit: number;
+  totalWithdraw: number;
+  hasDeposited: boolean;
+  isBanned: boolean;
+  banReason: string | null;
+  lastLoginAt: string | null;
+  createdAt: string;
+}
+
+interface StoredTransaction {
+  id: string;
+  userId: string;
+  type: 'Deposit' | 'Withdraw' | 'Game Play' | 'Game Win' | 'Bonus';
+  method: string;
+  channel?: string;
+  amount: number;
+  receivedAmount?: number;
+  status: string;
+  timestamp: string;
+  note: string;
+  remark?: string;
+}
+
+interface StoredBet {
+  id: string;
+  userId: string;
+  mode: WinGoMode;
+  period: string;
+  selection: string;
+  multiplier: number;
+  amount: number;
+  status: 'Pending' | 'Won' | 'Lost';
+  payout: number;
+  timestamp: string;
+}
+
+interface WinGoDrawRecord {
+  period: string;
+  mode: WinGoMode;
+  number: number;
+  size: 'Big' | 'Small';
+  colors: ('green' | 'red' | 'violet')[];
+  timestamp: string;
+  isManipulated: boolean;
+}
+
+interface StoreSnapshot {
+  adminPasswordHash: string | null;
+  site: SiteSettings;
+  wingoOverrides: Partial<Record<WinGoMode, WinGoOverrideEntry>>;
+  wingoResults: Record<string, WinGoDrawRecord>; // key = `${mode}:${period}`
+  crashControl: CrashAdminControl;
+  users: StoredUser[];
+  transactions: StoredTransaction[];
+  bets: StoredBet[];
+}
+
+// =====================================================================
+// Configuration & Secrets (server-side only)
+// =====================================================================
+const PORT = Number(process.env.PORT || 3000);
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim();
+const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
+const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+const ADMIN_PASSCODE_ENV = (process.env.ADMIN_PASSCODE || '').trim();
+const SESSION_SECRET =
+  (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+
+const HAS_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
+const supabaseAdmin: SupabaseClient | null = HAS_SUPABASE
+  ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
+  : null;
+
+const DATA_DIR = path.resolve(process.cwd(), '.data');
+const STORE_PATH = path.resolve(DATA_DIR, 'l7-store.json');
+
+const ALL_MODES: WinGoMode[] = ['30s', '1m', '3m', '5m'];
+
+// =====================================================================
+// Security Helpers
+// =====================================================================
+function hashPassword(plain: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(plain, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+function verifyPassword(plain: string, storedHash: string): boolean {
+  const parts = storedHash.split(':');
+  if (parts.length !== 2) return false;
+  const [salt, keyHex] = parts;
+  if (!salt || !keyHex) return false;
+  try {
+    const derived = crypto.scryptSync(plain, salt, 64);
+    const expected = Buffer.from(keyHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function verifyPlainSecret(input: string, expected: string): boolean {
+  const a = crypto.createHash('sha256').update(input).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function sanitizeSafeUrl(raw: string, fallback = '/'): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith('/')) {
+    // Reject protocol-relative //evil.com
+    if (trimmed.startsWith('//')) return fallback;
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function toSafeUser(u: StoredUser) {
+  return {
+    id: u.id,
+    username: u.username,
+    phone: u.phone,
+    vipLevel: u.vipLevel,
+    exp: u.exp,
+    inviteCode: u.inviteCode,
+    referredBy: u.referredBy,
+    balance: Number(u.balance.toFixed(2)),
+    totalDeposit: Number(u.totalDeposit.toFixed(2)),
+    totalWithdraw: Number(u.totalWithdraw.toFixed(2)),
+    hasDeposited: u.hasDeposited,
+    isBanned: u.isBanned,
+    banReason: u.banReason,
+    lastLoginAt: u.lastLoginAt,
+    createdAt: u.createdAt,
+  };
+}
+
+function formatNowTs(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(
+    now.getHours()
+  )}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+}
+
+function makeOrderNo(prefix: string): string {
+  return `${prefix}${Date.now()}${crypto.randomInt(100, 999)}`;
+}
+
+// =====================================================================
+// Token Sessions (HMAC-signed + in-memory revocation)
+// =====================================================================
+interface SessionPayload {
+  sub: string;
+  role: 'user' | 'admin';
+  impersonatedByAdmin?: boolean;
+  exp: number;
+}
+
+const revokedTokens = new Set<string>();
+
+function signToken(payload: Omit<SessionPayload, 'exp'>, ttlSeconds = 60 * 60 * 24 * 7): string {
+  const full: SessionPayload = {
+    ...payload,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const body = Buffer.from(JSON.stringify(full)).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyToken(token: string | undefined | null): SessionPayload | null {
+  if (!token || revokedTokens.has(token)) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(body).digest('base64url');
+  try {
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SessionPayload;
+    if (!parsed.exp || parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function parseCookies(req: Request): Record<string, string> {
+  const header = req.headers.cookie || '';
+  const map: Record<string, string> = {};
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try {
+      map[k] = decodeURIComponent(v);
+    } catch {
+      map[k] = v;
+    }
+  }
+  return map;
+}
+
+function extractBearer(req: Request): string | null {
+  const auth = req.headers.authorization;
+  if (auth && auth.startsWith('Bearer ')) {
+    const tok = auth.slice(7).trim();
+    if (tok) return tok;
+  }
+  return null;
+}
+
+function setSessionCookie(res: Response, name: string, value: string, maxAgeSec: number, req: Request) {
+  const isSecure = req.secure || req.headers['x-forwarded-proto'] === 'https';
+  if (isSecure) {
+    res.setHeader(
+      'Set-Cookie',
+      [
+        ...getExistingSetCookies(res),
+        `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; Secure; SameSite=None; Partitioned`,
+      ]
+    );
+  } else {
+    res.setHeader(
+      'Set-Cookie',
+      [
+        ...getExistingSetCookies(res),
+        `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSec}; HttpOnly; SameSite=Lax`,
+      ]
+    );
+  }
+}
+
+function clearSessionCookie(res: Response, name: string, req: Request) {
+  setSessionCookie(res, name, '', 0, req);
+}
+
+function getExistingSetCookies(res: Response): string[] {
+  const current = res.getHeader('Set-Cookie');
+  if (!current) return [];
+  return Array.isArray(current) ? current.map(String) : [String(current)];
+}
+
+function getUserFromRequest(req: Request): { session: SessionPayload; token: string; user: StoredUser } | null {
+  const cookies = parseCookies(req);
+  const bearer = extractBearer(req);
+  const token = bearer || cookies.l7_user_session || null;
+  const session = verifyToken(token);
+  if (!session || session.role !== 'user' || !token) return null;
+  const user = store.users.find((u) => u.id === session.sub);
+  if (!user) return null;
+  return { session, token, user };
+}
+
+function getAdminFromRequest(req: Request): { session: SessionPayload; token: string } | null {
+  const cookies = parseCookies(req);
+  const bearer = extractBearer(req);
+  const token = bearer || cookies.l7_admin_session || null;
+  const session = verifyToken(token);
+  if (!session || session.role !== 'admin' || !token) return null;
+  return { session, token };
+}
+
+// CSRF guard for cookie-authenticated mutations
+function verifyCsrf(req: Request): boolean {
+  if (extractBearer(req)) return true; // Bearer tokens aren't sent automatically by browsers
+  const xrw = req.headers['x-requested-with'];
+  if (xrw === 'L7Client') return true;
+  const origin = req.headers.origin;
+  const host = (req.headers['x-forwarded-host'] || req.headers.host || '') as string;
+  if (!origin) return true;
+  try {
+    const o = new URL(origin);
+    return o.host === host.split(',')[0].trim();
+  } catch {
+    return false;
+  }
+}
+
+// =====================================================================
+// Default State & Persistence (Local JSON + Optional Supabase Mirror)
+// =====================================================================
+function createDefaultSite(): SiteSettings {
+  return {
+    siteName: 'LOTTERY7',
+    announcementText:
+      "Dear Valued Member, To make depositing easier and faster, we've upgraded our deposit channels · WinGo, K3, 5D Win, L7 Crash & L7 Super Ace are live.",
+    announcementTitle: 'Platform Announcement',
+    announcementDetail:
+      'Welcome to LOTTERY7! Enjoy live WinGo 30s/1m/3m/5m, L7 Crash, L7 Super Ace, and fast bKash/Nagad/USDT deposits & withdrawals.',
+    maintenanceMode: false,
+    maintenanceMessage: 'Platform is under scheduled maintenance. Please check back shortly.',
+    registrationEnabled: true,
+    depositsEnabled: true,
+    withdrawalsEnabled: true,
+    wingoEnabled: true,
+    crashEnabled: true,
+    superAceEnabled: true,
+    defaultInviteCode: '97971872597',
+    minDeposit: 100,
+    minWithdraw: 200,
+    banners: [
+      {
+        id: 'banner-1',
+        src: '/assets/banners/home_video_banner.png',
+        alt: 'L7 LOTTERY Make A Video Content And Get Exciting Rewards',
+        to: '/activity',
+        active: true,
+      },
+      {
+        id: 'banner-2',
+        src: '/assets/aistudio/IMG-20261216-WA0024_4a6a2808.jpg',
+        alt: 'L7 LOTTERY Welcome Banner',
+        to: '/promotion',
+        active: true,
+      },
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function createInitialStore(): StoreSnapshot {
+  return {
+    adminPasswordHash: null,
+    site: createDefaultSite(),
+    wingoOverrides: {},
+    wingoResults: {},
+    crashControl: {
+      nextCrashPoint: null,
+      hardMode: true,
+      updatedAt: new Date().toISOString(),
+    },
+    users: [],
+    transactions: [],
+    bets: [],
+  };
+}
+
+let store: StoreSnapshot = createInitialStore();
+let saveTimer: NodeJS.Timeout | null = null;
+
+function loadLocalStore() {
+  try {
+    if (fs.existsSync(STORE_PATH)) {
+      const raw = fs.readFileSync(STORE_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<StoreSnapshot>;
+      store = {
+        ...createInitialStore(),
+        ...parsed,
+        site: {
+          ...createDefaultSite(),
+          ...(parsed.site || {}),
+        },
+      };
+    }
+  } catch (err) {
+    console.warn('Warning: could not read local store, starting fresh:', err);
+  }
+}
+
+function scheduleLocalSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      fs.writeFileSync(STORE_PATH, JSON.stringify(store, null, 2), 'utf8');
+    } catch (err) {
+      console.warn('Warning: could not write local store:', err);
+    }
+  }, 150);
+}
+
+// Mirror to Supabase if keys are configured
+async function hydrateFromSupabase() {
+  if (!supabaseAdmin) return;
+  try {
+    const [stateRes, usersRes, txRes, betsRes, resRes] = await Promise.all([
+      supabaseAdmin.from('l7_platform_state').select('key, value'),
+      supabaseAdmin.from('l7_users').select('*').order('created_at', { ascending: false }),
+      supabaseAdmin.from('l7_transactions').select('*').order('created_at', { ascending: false }).limit(500),
+      supabaseAdmin.from('l7_bets').select('*').order('created_at', { ascending: false }).limit(500),
+      supabaseAdmin.from('l7_wingo_results').select('*').order('created_at', { ascending: false }).limit(240),
+    ]);
+
+    if (stateRes.data) {
+      for (const row of stateRes.data) {
+        if (row.key === 'site_settings' && row.value) {
+          store.site = { ...createDefaultSite(), ...(row.value as Partial<SiteSettings>) };
+        } else if (row.key === 'wingo_overrides' && row.value) {
+          store.wingoOverrides = row.value as Partial<Record<WinGoMode, WinGoOverrideEntry>>;
+        } else if (row.key === 'crash_control' && row.value) {
+          store.crashControl = row.value as CrashAdminControl;
+        } else if (row.key === 'admin_auth' && row.value && typeof (row.value as { hash?: string }).hash === 'string') {
+          store.adminPasswordHash = (row.value as { hash: string }).hash;
+        }
+      }
+    }
+
+    if (usersRes.data && usersRes.data.length > 0) {
+      store.users = usersRes.data.map((u: Record<string, unknown>) => ({
+        id: String(u.id),
+        username: String(u.username),
+        phone: String(u.phone),
+        passwordHash: String(u.password_hash),
+        vipLevel: Number(u.vip_level ?? 1),
+        exp: Number(u.exp ?? 0),
+        inviteCode: String(u.invite_code),
+        referredBy: u.referred_by ? String(u.referred_by) : null,
+        balance: Number(u.balance ?? 0),
+        totalDeposit: Number(u.total_deposit ?? 0),
+        totalWithdraw: Number(u.total_withdraw ?? 0),
+        hasDeposited: Boolean(u.has_deposited),
+        isBanned: Boolean(u.is_banned),
+        banReason: u.ban_reason ? String(u.ban_reason) : null,
+        lastLoginAt: u.last_login_at ? String(u.last_login_at) : null,
+        createdAt: String(u.created_at || new Date().toISOString()),
+      }));
+    }
+
+    if (txRes.data) {
+      store.transactions = txRes.data.map((t: Record<string, unknown>) => ({
+        id: String(t.id),
+        userId: String(t.user_id),
+        type: String(t.type) as StoredTransaction['type'],
+        method: String(t.method),
+        channel: t.channel ? String(t.channel) : undefined,
+        amount: Number(t.amount ?? 0),
+        receivedAmount: t.received_amount !== null && t.received_amount !== undefined ? Number(t.received_amount) : undefined,
+        status: String(t.status || 'Completed'),
+        timestamp: String(t.created_at || formatNowTs()),
+        note: String(t.note || ''),
+        remark: t.remark ? String(t.remark) : undefined,
+      }));
+    }
+
+    if (betsRes.data) {
+      store.bets = betsRes.data.map((b: Record<string, unknown>) => ({
+        id: String(b.id),
+        userId: String(b.user_id),
+        mode: String(b.mode) as WinGoMode,
+        period: String(b.period),
+        selection: String(b.selection),
+        multiplier: Number(b.multiplier ?? 1),
+        amount: Number(b.amount ?? 0),
+        status: String(b.status) as StoredBet['status'],
+        payout: Number(b.payout ?? 0),
+        timestamp: String(b.created_at || formatNowTs()),
+      }));
+    }
+
+    if (resRes.data) {
+      for (const r of resRes.data as Record<string, unknown>[]) {
+        const key = `${String(r.mode)}:${String(r.period)}`;
+        store.wingoResults[key] = {
+          period: String(r.period),
+          mode: String(r.mode) as WinGoMode,
+          number: Number(r.number),
+          size: String(r.size) as 'Big' | 'Small',
+          colors: (r.colors as ('green' | 'red' | 'violet')[]) || getColorsForNumber(Number(r.number)),
+          timestamp: String(r.created_at || new Date().toLocaleTimeString()),
+          isManipulated: Boolean(r.is_manipulated),
+        };
+      }
+    }
+
+    scheduleLocalSave();
+  } catch (err) {
+    console.warn('Supabase hydration skipped/failed (run supabase_schema.sql first):', err);
+  }
+}
+
+async function syncPlatformKeyToSupabase(key: string, value: unknown) {
+  if (!supabaseAdmin) return;
+  try {
+    await supabaseAdmin.from('l7_platform_state').upsert({
+      key,
+      value,
+      updated_at: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.warn(`Supabase sync failed for state key "${key}":`, err);
+  }
+}
+
+async function syncUserToSupabase(u: StoredUser) {
+  if (!supabaseAdmin) return;
+  try {
+    await supabaseAdmin.from('l7_users').upsert({
+      id: u.id,
+      username: u.username,
+      phone: u.phone,
+      password_hash: u.passwordHash,
+      vip_level: u.vipLevel,
+      exp: u.exp,
+      invite_code: u.inviteCode,
+      referred_by: u.referredBy,
+      balance: u.balance,
+      total_deposit: u.totalDeposit,
+      total_withdraw: u.totalWithdraw,
+      has_deposited: u.hasDeposited,
+      is_banned: u.isBanned,
+      ban_reason: u.banReason,
+      last_login_at: u.lastLoginAt,
+      created_at: u.createdAt,
+    });
+  } catch (err) {
+    console.warn('Supabase user sync failed:', err);
+  }
+}
+
+async function syncTxToSupabase(tx: StoredTransaction) {
+  if (!supabaseAdmin) return;
+  try {
+    await supabaseAdmin.from('l7_transactions').upsert({
+      id: tx.id,
+      user_id: tx.userId,
+      type: tx.type,
+      method: tx.method,
+      channel: tx.channel || null,
+      amount: tx.amount,
+      received_amount: tx.receivedAmount ?? null,
+      status: tx.status,
+      note: tx.note,
+      remark: tx.remark || null,
+    });
+  } catch (err) {
+    console.warn('Supabase tx sync failed:', err);
+  }
+}
+
+async function syncBetToSupabase(bet: StoredBet) {
+  if (!supabaseAdmin) return;
+  try {
+    await supabaseAdmin.from('l7_bets').upsert({
+      id: bet.id,
+      user_id: bet.userId,
+      mode: bet.mode,
+      period: bet.period,
+      selection: bet.selection,
+      multiplier: bet.multiplier,
+      amount: bet.amount,
+      status: bet.status,
+      payout: bet.payout,
+    });
+  } catch (err) {
+    console.warn('Supabase bet sync failed:', err);
+  }
+}
+
+async function syncWingoResultToSupabase(draw: WinGoDrawRecord) {
+  if (!supabaseAdmin) return;
+  try {
+    await supabaseAdmin.from('l7_wingo_results').upsert({
+      mode: draw.mode,
+      period: draw.period,
+      number: draw.number,
+      size: draw.size,
+      colors: draw.colors,
+      is_manipulated: draw.isManipulated,
+    });
+  } catch (err) {
+    console.warn('Supabase wingo result sync failed:', err);
+  }
+}
+
+// =====================================================================
+// WinGo Authoritative Resolution
+// =====================================================================
+function getColorsForNumber(num: number): ('green' | 'red' | 'violet')[] {
+  if (num === 0) return ['red', 'violet'];
+  if (num === 5) return ['green', 'violet'];
+  if ([1, 3, 7, 9].includes(num)) return ['green'];
+  return ['red'];
+}
+
+function getSizeForNumber(num: number): 'Big' | 'Small' {
+  return num >= 5 ? 'Big' : 'Small';
+}
+
+function evaluateSelectionWin(selection: string, result: WinGoDrawRecord): number {
+  if (selection === 'Green') {
+    if (result.number === 5) return 1.5;
+    if (result.colors.includes('green')) return 2;
+    return 0;
+  }
+  if (selection === 'Red') {
+    if (result.number === 0) return 1.5;
+    if (result.colors.includes('red')) return 2;
+    return 0;
+  }
+  if (selection === 'Violet') {
+    return result.colors.includes('violet') ? 4.5 : 0;
+  }
+  if (selection === 'Big') return result.size === 'Big' ? 2 : 0;
+  if (selection === 'Small') return result.size === 'Small' ? 2 : 0;
+  const n = Number(selection);
+  if (!Number.isNaN(n) && n === result.number) return 9;
+  return 0;
+}
+
+function resolveAuthoritativeDraw(mode: WinGoMode, period: string): WinGoDrawRecord {
+  const key = `${mode}:${period}`;
+  const existing = store.wingoResults[key];
+  if (existing) return existing;
+
+  const override = store.wingoOverrides[mode];
+  let chosenNumber: number;
+  let isManipulated = false;
+
+  if (override && (!override.period || override.period === period)) {
+    chosenNumber = Math.max(0, Math.min(9, Math.floor(override.number)));
+    isManipulated = true;
+    // Clear one-shot override once consumed by this period
+    delete store.wingoOverrides[mode];
+    void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
+    broadcastEvent('wingo_override', {
+      mode,
+      active: false,
+    });
+  } else {
+    chosenNumber = crypto.randomInt(0, 10);
+  }
+
+  const draw: WinGoDrawRecord = {
+    period,
+    mode,
+    number: chosenNumber,
+    size: getSizeForNumber(chosenNumber),
+    colors: getColorsForNumber(chosenNumber),
+    timestamp: new Date().toLocaleTimeString(),
+    isManipulated,
+  };
+
+  store.wingoResults[key] = draw;
+  // Prune old entries beyond ~400 draws
+  const keys = Object.keys(store.wingoResults);
+  if (keys.length > 420) {
+    for (const oldKey of keys.slice(0, keys.length - 400)) {
+      delete store.wingoResults[oldKey];
+    }
+  }
+
+  // Settle ALL users' pending bets for this exact mode+period atomically!
+  const affectedUserIds = new Set<string>();
+  for (const bet of store.bets) {
+    if (bet.mode === mode && bet.period === period && bet.status === 'Pending') {
+      const mult = evaluateSelectionWin(bet.selection, draw);
+      const payout = mult > 0 ? Number((bet.amount * mult).toFixed(2)) : 0;
+      bet.status = payout > 0 ? 'Won' : 'Lost';
+      bet.payout = payout;
+      void syncBetToSupabase(bet);
+
+      const user = store.users.find((u) => u.id === bet.userId);
+      if (user && payout > 0) {
+        user.balance = Number((user.balance + payout).toFixed(2));
+        const tx: StoredTransaction = {
+          id: makeOrderNo('WIN'),
+          userId: user.id,
+          type: 'Game Win',
+          method: `WinGo ${mode}`,
+          amount: payout,
+          status: 'Completed',
+          timestamp: formatNowTs(),
+          note: `WinGo ${mode} payout for period ${period} (Result #${draw.number})`,
+        };
+        store.transactions.unshift(tx);
+        void syncUserToSupabase(user);
+        void syncTxToSupabase(tx);
+      }
+      if (user) affectedUserIds.add(user.id);
+    }
+  }
+
+  scheduleLocalSave();
+  void syncWingoResultToSupabase(draw);
+
+  broadcastEvent('wingo_result', {
+    mode,
+    period,
+    result: {
+      period: draw.period,
+      number: draw.number,
+      size: draw.size,
+      colors: draw.colors,
+      timestamp: draw.timestamp,
+    },
+  });
+
+  for (const uid of affectedUserIds) {
+    const u = store.users.find((x) => x.id === uid);
+    if (u) broadcastUserUpdate(u);
+  }
+  broadcastAdminRefresh();
+
+  return draw;
+}
+
+function getRecentResultsByMode(): Record<WinGoMode, WinGoDrawRecord[]> {
+  const out: Record<WinGoMode, WinGoDrawRecord[]> = {
+    '30s': [],
+    '1m': [],
+    '3m': [],
+    '5m': [],
+  };
+  const all = Object.values(store.wingoResults).sort((a, b) =>
+    b.period.localeCompare(a.period)
+  );
+  for (const r of all) {
+    if (out[r.mode] && out[r.mode].length < 50) {
+      out[r.mode].push(r);
+    }
+  }
+  return out;
+}
+
+// =====================================================================
+// Real-Time Server-Sent Events (SSE) Hub
+// =====================================================================
+interface SseClient {
+  id: string;
+  res: Response;
+  userId: string | null;
+  isAdmin: boolean;
+}
+
+const sseClients = new Map<string, SseClient>();
+
+function sendSse(client: SseClient, event: string, data: unknown) {
+  try {
+    client.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  } catch {
+    sseClients.delete(client.id);
+  }
+}
+
+function broadcastEvent(event: string, data: unknown) {
+  for (const client of sseClients.values()) {
+    sendSse(client, event, data);
+  }
+}
+
+function broadcastUserUpdate(user: StoredUser) {
+  const safe = toSafeUser(user);
+  for (const client of sseClients.values()) {
+    if (client.userId === user.id || client.isAdmin) {
+      sendSse(client, 'user_updated', { user: safe });
+    }
+  }
+}
+
+function broadcastAdminRefresh() {
+  for (const client of sseClients.values()) {
+    if (client.isAdmin) {
+      sendSse(client, 'admin_refresh', { ts: Date.now() });
+    }
+  }
+}
+
+function buildPublicPayload() {
+  return {
+    site: store.site,
+    wingoOverridesActive: {
+      '30s': Boolean(store.wingoOverrides['30s']),
+      '1m': Boolean(store.wingoOverrides['1m']),
+      '3m': Boolean(store.wingoOverrides['3m']),
+      '5m': Boolean(store.wingoOverrides['5m']),
+    },
+    crashControl: {
+      hardMode: store.crashControl.hardMode,
+    },
+    supabaseEnabled: HAS_SUPABASE,
+    recentResults: getRecentResultsByMode(),
+  };
+}
+
+function buildAdminOverview() {
+  const totalUsers = store.users.length;
+  const totalDepositUsers = store.users.filter((u) => u.hasDeposited || u.totalDeposit > 0).length;
+  const bannedUsers = store.users.filter((u) => u.isBanned).length;
+  const totalDepositAmount = Number(
+    store.users.reduce((s, u) => s + Number(u.totalDeposit || 0), 0).toFixed(2)
+  );
+  const totalWithdrawAmount = Number(
+    store.users.reduce((s, u) => s + Number(u.totalWithdraw || 0), 0).toFixed(2)
+  );
+  const totalUserBalances = Number(
+    store.users.reduce((s, u) => s + Number(u.balance || 0), 0).toFixed(2)
+  );
+  const pendingWithdrawCount = store.transactions.filter(
+    (t) => t.type === 'Withdraw' && t.status.toLowerCase().includes('pending')
+  ).length;
+
+  const userById = new Map(store.users.map((u) => [u.id, u]));
+
+  return {
+    stats: {
+      totalUsers,
+      totalDepositUsers,
+      bannedUsers,
+      totalDepositAmount,
+      totalWithdrawAmount,
+      totalUserBalances,
+      totalBetsCount: store.bets.length,
+      pendingWithdrawCount,
+    },
+    users: store.users.map(toSafeUser),
+    transactions: store.transactions.slice(0, 200).map((t) => {
+      const owner = userById.get(t.userId);
+      return {
+        ...t,
+        username: owner?.username || t.userId,
+        phone: owner?.phone || '',
+      };
+    }),
+    bets: store.bets.slice(0, 200).map((b) => {
+      const owner = userById.get(b.userId);
+      return {
+        ...b,
+        username: owner?.username || b.userId,
+      };
+    }),
+    site: store.site,
+    wingoOverrides: store.wingoOverrides,
+    crashControl: store.crashControl,
+    storageMode: HAS_SUPABASE ? 'supabase' : 'local-realtime',
+    supabaseConfigured: HAS_SUPABASE,
+    supabaseUrlPresent: Boolean(SUPABASE_URL),
+    supabaseAnonPresent: Boolean(SUPABASE_ANON_KEY),
+    supabaseServicePresent: Boolean(SUPABASE_SERVICE_ROLE_KEY),
+    adminPasscodeFromEnv: Boolean(ADMIN_PASSCODE_ENV),
+  };
+}
+
+// =====================================================================
+// Server Initialization
+// =====================================================================
+async function startServer() {
+  loadLocalStore();
+  if (HAS_SUPABASE) {
+    await hydrateFromSupabase();
+  }
+
+  const app = express();
+  app.set('trust proxy', 1);
+  app.use(express.json({ limit: '2mb' }));
+
+  // Basic security headers (avoid X-Frame-Options so AI Studio preview iframe works)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  // Require CSRF header/same-origin on state-changing cookie requests
+  app.use('/api', (req, res, next) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+      if (!verifyCsrf(req)) {
+        res.status(403).json({ ok: false, error: 'Forbidden origin' });
+        return;
+      }
+    }
+    next();
+  });
+
+  // ---- Public Config (NEVER exposes service role key or admin passcode) ----
+  app.get('/api/config/public', (_req, res) => {
+    res.json({
+      supabaseUrl: SUPABASE_URL && SUPABASE_ANON_KEY ? SUPABASE_URL : '',
+      supabaseAnonKey: SUPABASE_URL && SUPABASE_ANON_KEY ? SUPABASE_ANON_KEY : '',
+      realtimeMode: HAS_SUPABASE ? 'supabase' : 'local-realtime',
+    });
+  });
+
+  // ---- Public Site Settings & Recent Draws ----
+  app.get('/api/site', (_req, res) => {
+    res.json({ ok: true, ...buildPublicPayload() });
+  });
+
+  // ---- Real-Time Server-Sent Events Stream ----
+  app.get('/api/stream', (req, res) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.flushHeaders?.();
+
+    const userAuth = getUserFromRequest(req);
+    const adminAuth = getAdminFromRequest(req);
+
+    const clientId = crypto.randomUUID();
+    const client: SseClient = {
+      id: clientId,
+      res,
+      userId: userAuth?.user.id || null,
+      isAdmin: Boolean(adminAuth),
+    };
+    sseClients.set(clientId, client);
+
+    sendSse(client, 'site', buildPublicPayload());
+    if (userAuth) {
+      sendSse(client, 'user_updated', { user: toSafeUser(userAuth.user) });
+    }
+
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(heartbeat);
+        sseClients.delete(clientId);
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(heartbeat);
+      sseClients.delete(clientId);
+    });
+  });
+
+  // ---- Authoritative WinGo Result Endpoint ----
+  app.get('/api/wingo/result', (req, res) => {
+    const mode = String(req.query.mode || '30s') as WinGoMode;
+    const period = String(req.query.period || '').trim();
+    if (!ALL_MODES.includes(mode) || !/^\d{10,24}$/.test(period)) {
+      res.status(400).json({ ok: false, error: 'Invalid mode or period' });
+      return;
+    }
+    const draw = resolveAuthoritativeDraw(mode, period);
+    res.json({
+      ok: true,
+      result: {
+        period: draw.period,
+        number: draw.number,
+        size: draw.size,
+        colors: draw.colors,
+        timestamp: draw.timestamp,
+      },
+    });
+  });
+
+  // ---- Crash Next Round Control (reads & consumes forced crash point server-side) ----
+  app.post('/api/crash/next-target', (_req, res) => {
+    if (store.crashControl.nextCrashPoint !== null) {
+      const forced = store.crashControl.nextCrashPoint;
+      store.crashControl.nextCrashPoint = null;
+      store.crashControl.updatedAt = new Date().toISOString();
+      scheduleLocalSave();
+      void syncPlatformKeyToSupabase('crash_control', store.crashControl);
+      broadcastAdminRefresh();
+      res.json({ ok: true, forcedCrashPoint: forced, hardMode: store.crashControl.hardMode });
+      return;
+    }
+    res.json({ ok: true, forcedCrashPoint: null, hardMode: store.crashControl.hardMode });
+  });
+
+  // =====================================================================
+  // User Authentication Routes (NO Demo Fallback)
+  // =====================================================================
+  app.get('/api/auth/me', (req, res) => {
+    const auth = getUserFromRequest(req);
+    if (!auth) {
+      res.json({ ok: true, user: null, transactions: [], bets: [] });
+      return;
+    }
+    const u = auth.user;
+    const userTxs = store.transactions.filter((t) => t.userId === u.id).slice(0, 100);
+    const userBets = store.bets.filter((b) => b.userId === u.id).slice(0, 100);
+    res.json({
+      ok: true,
+      user: toSafeUser(u),
+      impersonatedByAdmin: Boolean(auth.session.impersonatedByAdmin),
+      transactions: userTxs,
+      bets: userBets,
+    });
+  });
+
+  app.post('/api/auth/register', (req, res) => {
+    if (!store.site.registrationEnabled) {
+      res.status(403).json({ ok: false, error: 'Registration is currently paused by admin.' });
+      return;
+    }
+    const phone = String(req.body?.phone || '').replace(/\s+/g, '');
+    const password = String(req.body?.password || '');
+    const confirmPassword = String(req.body?.confirmPassword || '');
+    const inviteCodeRaw = String(req.body?.inviteCode || '').trim();
+
+    if (!/^[0-9+]{8,15}$/.test(phone)) {
+      res.status(400).json({ ok: false, error: 'Please enter a valid phone number (8-15 digits).' });
+      return;
+    }
+    if (password.length < 6) {
+      res.status(400).json({ ok: false, error: 'Password must be at least 6 characters.' });
+      return;
+    }
+    if (password !== confirmPassword) {
+      res.status(400).json({ ok: false, error: 'Password and Confirm Password do not match.' });
+      return;
+    }
+    if (store.users.some((u) => u.phone === phone)) {
+      res.status(409).json({ ok: false, error: 'This phone number is already registered.' });
+      return;
+    }
+
+    let id = String(crypto.randomInt(100000, 999999));
+    while (store.users.some((u) => u.id === id)) {
+      id = String(crypto.randomInt(100000, 999999));
+    }
+
+    const nowIso = new Date().toISOString();
+    const newUser: StoredUser = {
+      id,
+      username: `User${id}`,
+      phone,
+      passwordHash: hashPassword(password),
+      vipLevel: 1,
+      exp: 0,
+      inviteCode: `L7${id}${crypto.randomInt(100, 999)}`,
+      referredBy: inviteCodeRaw || store.site.defaultInviteCode || null,
+      balance: 0,
+      totalDeposit: 0,
+      totalWithdraw: 0,
+      hasDeposited: false,
+      isBanned: false,
+      banReason: null,
+      lastLoginAt: nowIso,
+      createdAt: nowIso,
+    };
+
+    store.users.unshift(newUser);
+    scheduleLocalSave();
+    void syncUserToSupabase(newUser);
+
+    const token = signToken({ sub: newUser.id, role: 'user' });
+    setSessionCookie(res, 'l7_user_session', token, 60 * 60 * 24 * 7, req);
+
+    broadcastAdminRefresh();
+    res.status(201).json({
+      ok: true,
+      user: toSafeUser(newUser),
+      token,
+    });
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const phone = String(req.body?.phone || '').replace(/\s+/g, '');
+    const password = String(req.body?.password || '');
+
+    if (!phone || !password) {
+      res.status(400).json({ ok: false, error: 'Enter both phone number and password.' });
+      return;
+    }
+
+    const user = store.users.find((u) => u.phone === phone);
+    if (!user || !verifyPassword(password, user.passwordHash)) {
+      res.status(401).json({ ok: false, error: 'Invalid phone number or password.' });
+      return;
+    }
+
+    if (user.isBanned) {
+      res.status(403).json({
+        ok: false,
+        error: user.banReason
+          ? `Your account is banned: ${user.banReason}`
+          : 'Your account has been banned by administrator.',
+      });
+      return;
+    }
+
+    user.lastLoginAt = new Date().toISOString();
+    scheduleLocalSave();
+    void syncUserToSupabase(user);
+
+    const token = signToken({ sub: user.id, role: 'user' });
+    setSessionCookie(res, 'l7_user_session', token, 60 * 60 * 24 * 7, req);
+    broadcastAdminRefresh();
+
+    res.json({
+      ok: true,
+      user: toSafeUser(user),
+      token,
+      transactions: store.transactions.filter((t) => t.userId === user.id).slice(0, 100),
+      bets: store.bets.filter((b) => b.userId === user.id).slice(0, 100),
+    });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const auth = getUserFromRequest(req);
+    if (auth) revokedTokens.add(auth.token);
+    clearSessionCookie(res, 'l7_user_session', req);
+    res.json({ ok: true });
+  });
+
+  // =====================================================================
+  // Authenticated User Wallet & Bets Routes
+  // =====================================================================
+  const requireUser = (req: Request, res: Response, next: NextFunction) => {
+    const auth = getUserFromRequest(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'Please sign in first.' });
+      return;
+    }
+    if (auth.user.isBanned && !auth.session.impersonatedByAdmin) {
+      res.status(403).json({
+        ok: false,
+        error: auth.user.banReason
+          ? `Account banned: ${auth.user.banReason}`
+          : 'Your account is banned.',
+      });
+      return;
+    }
+    (req as Request & { authUser?: StoredUser }).authUser = auth.user;
+    next();
+  };
+
+  app.post('/api/wallet/deposit', requireUser, (req, res) => {
+    if (!store.site.depositsEnabled) {
+      res.status(403).json({ ok: false, error: 'Deposits are temporarily paused by admin.' });
+      return;
+    }
+    const user = (req as Request & { authUser: StoredUser }).authUser;
+    const amount = Number(req.body?.amount);
+    const method = String(req.body?.method || 'bKash').slice(0, 40);
+    const channel = String(req.body?.channel || 'Official').slice(0, 60);
+
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 5_000_000) {
+      res.status(400).json({ ok: false, error: 'Invalid deposit amount.' });
+      return;
+    }
+
+    const received = method.toLowerCase().includes('usdt')
+      ? Number((amount * 1.02).toFixed(2))
+      : undefined;
+    const credited = received ?? amount;
+
+    user.hasDeposited = true;
+    user.balance = Number((user.balance + credited).toFixed(2));
+    user.totalDeposit = Number((user.totalDeposit + credited).toFixed(2));
+
+    const tx: StoredTransaction = {
+      id: makeOrderNo('RC'),
+      userId: user.id,
+      type: 'Deposit',
+      method,
+      channel,
+      amount: Number(amount.toFixed(2)),
+      receivedAmount: received,
+      status: 'Completed',
+      timestamp: formatNowTs(),
+      note: `${method} (${channel}) deposit credited`,
+    };
+    store.transactions.unshift(tx);
+    scheduleLocalSave();
+    void syncUserToSupabase(user);
+    void syncTxToSupabase(tx);
+
+    broadcastUserUpdate(user);
+    broadcastAdminRefresh();
+
+    res.json({ ok: true, user: toSafeUser(user), transaction: tx });
+  });
+
+  app.post('/api/wallet/withdraw', requireUser, (req, res) => {
+    if (!store.site.withdrawalsEnabled) {
+      res.status(403).json({ ok: false, error: 'Withdrawals are temporarily paused by admin.' });
+      return;
+    }
+    const user = (req as Request & { authUser: StoredUser }).authUser;
+    const amount = Number(req.body?.amount);
+    const method = String(req.body?.method || 'bKash').slice(0, 40);
+    const account = String(req.body?.account || '').slice(0, 80);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      res.status(400).json({ ok: false, error: 'Enter a valid withdrawal amount.' });
+      return;
+    }
+    if (amount > user.balance) {
+      res.status(400).json({ ok: false, error: 'Insufficient wallet balance.' });
+      return;
+    }
+
+    user.balance = Number((user.balance - amount).toFixed(2));
+    user.totalWithdraw = Number((user.totalWithdraw + amount).toFixed(2));
+
+    const tx: StoredTransaction = {
+      id: makeOrderNo('WD'),
+      userId: user.id,
+      type: 'Withdraw',
+      method,
+      channel: account,
+      amount: Number(amount.toFixed(2)),
+      status: 'Pending',
+      timestamp: formatNowTs(),
+      note: `${method} withdrawal to ${account}`,
+    };
+    store.transactions.unshift(tx);
+    scheduleLocalSave();
+    void syncUserToSupabase(user);
+    void syncTxToSupabase(tx);
+
+    broadcastUserUpdate(user);
+    broadcastAdminRefresh();
+
+    res.json({ ok: true, user: toSafeUser(user), transaction: tx });
+  });
+
+  app.post('/api/wallet/bonus', requireUser, (req, res) => {
+    const user = (req as Request & { authUser: StoredUser }).authUser;
+    if (!user.hasDeposited) {
+      res.status(400).json({ ok: false, error: 'Please deposit first before claiming bonuses.' });
+      return;
+    }
+    const amount = Number(req.body?.amount);
+    const label = String(req.body?.label || 'Bonus').slice(0, 60);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100_000) {
+      res.status(400).json({ ok: false, error: 'Invalid bonus amount.' });
+      return;
+    }
+    user.balance = Number((user.balance + amount).toFixed(2));
+    const tx: StoredTransaction = {
+      id: makeOrderNo('BNS'),
+      userId: user.id,
+      type: 'Bonus',
+      method: label,
+      amount: Number(amount.toFixed(2)),
+      status: 'Completed',
+      timestamp: formatNowTs(),
+      note: `Bonus claimed: ${label}`,
+    };
+    store.transactions.unshift(tx);
+    scheduleLocalSave();
+    void syncUserToSupabase(user);
+    void syncTxToSupabase(tx);
+
+    broadcastUserUpdate(user);
+    broadcastAdminRefresh();
+    res.json({ ok: true, user: toSafeUser(user), transaction: tx });
+  });
+
+  app.post('/api/bets/wingo', requireUser, (req, res) => {
+    if (!store.site.wingoEnabled) {
+      res.status(403).json({ ok: false, error: 'WinGo is temporarily paused by admin.' });
+      return;
+    }
+    const user = (req as Request & { authUser: StoredUser }).authUser;
+    if (!user.hasDeposited) {
+      res.status(400).json({ ok: false, error: 'Please make a deposit first before placing any bet.' });
+      return;
+    }
+    const mode = String(req.body?.mode || '30s') as WinGoMode;
+    const period = String(req.body?.period || '').trim();
+    const selection = String(req.body?.selection || '').slice(0, 20);
+    const multiplier = Math.max(1, Math.min(1000, Math.floor(Number(req.body?.multiplier || 1))));
+    const amount = Number(req.body?.amount);
+
+    if (!ALL_MODES.includes(mode) || !/^\d{10,24}$/.test(period)) {
+      res.status(400).json({ ok: false, error: 'Invalid WinGo mode or period.' });
+      return;
+    }
+    if (!Number.isFinite(amount) || amount <= 0 || amount > user.balance) {
+      res.status(400).json({ ok: false, error: 'Insufficient wallet balance.' });
+      return;
+    }
+
+    user.balance = Number((user.balance - amount).toFixed(2));
+    user.exp += Math.round(amount * 10);
+
+    const bet: StoredBet = {
+      id: makeOrderNo('BET'),
+      userId: user.id,
+      mode,
+      period,
+      selection,
+      multiplier,
+      amount: Number(amount.toFixed(2)),
+      status: 'Pending',
+      payout: 0,
+      timestamp: formatNowTs(),
+    };
+    store.bets.unshift(bet);
+
+    const tx: StoredTransaction = {
+      id: makeOrderNo('PLY'),
+      userId: user.id,
+      type: 'Game Play',
+      method: `WinGo ${mode}`,
+      amount: Number(amount.toFixed(2)),
+      status: 'Completed',
+      timestamp: formatNowTs(),
+      note: `Entry on ${selection} (x${multiplier}) · ${period}`,
+    };
+    store.transactions.unshift(tx);
+
+    scheduleLocalSave();
+    void syncUserToSupabase(user);
+    void syncBetToSupabase(bet);
+    void syncTxToSupabase(tx);
+
+    broadcastUserUpdate(user);
+    broadcastAdminRefresh();
+
+    res.json({ ok: true, user: toSafeUser(user), bet, transaction: tx });
+  });
+
+  app.post('/api/bets/sync-tx', requireUser, (req, res) => {
+    const user = (req as Request & { authUser: StoredUser }).authUser;
+    const kind = String(req.body?.kind || '');
+    const amount = Number(req.body?.amount);
+    const method = String(req.body?.method || 'Game').slice(0, 50);
+    const note = String(req.body?.note || '').slice(0, 140);
+
+    if (!['bet', 'win', 'refund'].includes(kind) || !Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
+      res.status(400).json({ ok: false, error: 'Invalid transaction sync payload.' });
+      return;
+    }
+
+    if (kind === 'bet') {
+      if (amount > user.balance) {
+        res.status(400).json({ ok: false, error: 'Insufficient balance.' });
+        return;
+      }
+      user.balance = Number((user.balance - amount).toFixed(2));
+      user.exp += Math.max(1, Math.round(amount * 10));
+    } else {
+      user.balance = Number((user.balance + amount).toFixed(2));
+    }
+
+    const tx: StoredTransaction = {
+      id: makeOrderNo(kind === 'bet' ? 'GMB' : kind === 'win' ? 'GMW' : 'GMR'),
+      userId: user.id,
+      type: kind === 'bet' ? 'Game Play' : kind === 'win' ? 'Game Win' : 'Bonus',
+      method,
+      amount: Number(amount.toFixed(2)),
+      status: 'Completed',
+      timestamp: formatNowTs(),
+      note,
+    };
+    store.transactions.unshift(tx);
+    scheduleLocalSave();
+    void syncUserToSupabase(user);
+    void syncTxToSupabase(tx);
+
+    broadcastUserUpdate(user);
+    broadcastAdminRefresh();
+    res.json({ ok: true, user: toSafeUser(user), transaction: tx });
+  });
+
+  // =====================================================================
+  // Admin Auth & One-Time First-Run Setup
+  // =====================================================================
+  const requireAdmin = (req: Request, res: Response, next: NextFunction) => {
+    const auth = getAdminFromRequest(req);
+    if (!auth) {
+      res.status(401).json({ ok: false, error: 'Admin authentication required.' });
+      return;
+    }
+    next();
+  };
+
+  app.get('/api/admin/status', (req, res) => {
+    const auth = getAdminFromRequest(req);
+    res.json({
+      ok: true,
+      authenticated: Boolean(auth),
+      needsSetup: !ADMIN_PASSCODE_ENV && !store.adminPasswordHash,
+      usingEnvPasscode: Boolean(ADMIN_PASSCODE_ENV),
+      storageMode: HAS_SUPABASE ? 'supabase' : 'local-realtime',
+    });
+  });
+
+  app.post('/api/admin/setup', (req, res) => {
+    if (ADMIN_PASSCODE_ENV || store.adminPasswordHash) {
+      res.status(403).json({ ok: false, error: 'Admin password is already configured.' });
+      return;
+    }
+    const password = String(req.body?.password || '');
+    const confirmPassword = String(req.body?.confirmPassword || '');
+    if (password.length < 6) {
+      res.status(400).json({ ok: false, error: 'Admin password must be at least 6 characters.' });
+      return;
+    }
+    if (password !== confirmPassword) {
+      res.status(400).json({ ok: false, error: 'Passwords do not match.' });
+      return;
+    }
+
+    const hash = hashPassword(password);
+    store.adminPasswordHash = hash;
+    scheduleLocalSave();
+    void syncPlatformKeyToSupabase('admin_auth', { hash });
+
+    const token = signToken({ sub: 'admin', role: 'admin' }, 60 * 60 * 12);
+    setSessionCookie(res, 'l7_admin_session', token, 60 * 60 * 12, req);
+    res.json({ ok: true, token });
+  });
+
+  app.post('/api/admin/login', (req, res) => {
+    const password = String(req.body?.password || '');
+    if (!password) {
+      res.status(400).json({ ok: false, error: 'Enter admin password.' });
+      return;
+    }
+
+    let valid = false;
+    if (ADMIN_PASSCODE_ENV) {
+      // Configured env passcode always overrides claimed fallback hash
+      valid = verifyPlainSecret(password, ADMIN_PASSCODE_ENV);
+    } else if (store.adminPasswordHash) {
+      valid = verifyPassword(password, store.adminPasswordHash);
+    } else {
+      res.status(400).json({ ok: false, error: 'Complete initial admin setup first.' });
+      return;
+    }
+
+    if (!valid) {
+      res.status(401).json({ ok: false, error: 'Incorrect admin password.' });
+      return;
+    }
+
+    const token = signToken({ sub: 'admin', role: 'admin' }, 60 * 60 * 12);
+    setSessionCookie(res, 'l7_admin_session', token, 60 * 60 * 12, req);
+    res.json({ ok: true, token });
+  });
+
+  app.post('/api/admin/logout', (req, res) => {
+    const auth = getAdminFromRequest(req);
+    if (auth) revokedTokens.add(auth.token);
+    clearSessionCookie(res, 'l7_admin_session', req);
+    res.json({ ok: true });
+  });
+
+  // =====================================================================
+  // Protected Admin Controller Endpoints (A-to-Z Site Control)
+  // =====================================================================
+  app.get('/api/admin/overview', requireAdmin, (_req, res) => {
+    res.json({ ok: true, ...buildAdminOverview() });
+  });
+
+  app.post('/api/admin/wingo/override', requireAdmin, (req, res) => {
+    const mode = String(req.body?.mode || '30s') as WinGoMode;
+    if (!ALL_MODES.includes(mode)) {
+      res.status(400).json({ ok: false, error: 'Invalid WinGo mode.' });
+      return;
+    }
+    const rawNum = req.body?.number;
+    const rawPeriod = req.body?.period ? String(req.body.period).trim() : null;
+
+    if (rawNum === null || rawNum === undefined || rawNum === '') {
+      delete store.wingoOverrides[mode];
+    } else {
+      const num = Math.floor(Number(rawNum));
+      if (!Number.isFinite(num) || num < 0 || num > 9) {
+        res.status(400).json({ ok: false, error: 'Number must be between 0 and 9.' });
+        return;
+      }
+      store.wingoOverrides[mode] = {
+        mode,
+        number: num,
+        period: rawPeriod && /^\d{10,24}$/.test(rawPeriod) ? rawPeriod : null,
+        setAt: new Date().toISOString(),
+      };
+    }
+
+    scheduleLocalSave();
+    void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
+    broadcastEvent('site', buildPublicPayload());
+    broadcastAdminRefresh();
+
+    res.json({ ok: true, wingoOverrides: store.wingoOverrides });
+  });
+
+  app.post('/api/admin/crash/control', requireAdmin, (req, res) => {
+    const rawPoint = req.body?.nextCrashPoint;
+    if (rawPoint === null || rawPoint === undefined || rawPoint === '') {
+      store.crashControl.nextCrashPoint = null;
+    } else {
+      const val = Number(rawPoint);
+      if (!Number.isFinite(val) || val < 1.0 || val > 500) {
+        res.status(400).json({ ok: false, error: 'Crash point must be between 1.00 and 500.' });
+        return;
+      }
+      store.crashControl.nextCrashPoint = Number(val.toFixed(2));
+    }
+    if (typeof req.body?.hardMode === 'boolean') {
+      store.crashControl.hardMode = req.body.hardMode;
+    }
+    store.crashControl.updatedAt = new Date().toISOString();
+
+    scheduleLocalSave();
+    void syncPlatformKeyToSupabase('crash_control', store.crashControl);
+    broadcastEvent('site', buildPublicPayload());
+    broadcastAdminRefresh();
+
+    res.json({ ok: true, crashControl: store.crashControl });
+  });
+
+  app.post('/api/admin/site', requireAdmin, (req, res) => {
+    const body = req.body || {};
+    const next: SiteSettings = { ...store.site };
+
+    if (typeof body.siteName === 'string' && body.siteName.trim()) {
+      next.siteName = body.siteName.trim().slice(0, 40);
+    }
+    if (typeof body.announcementText === 'string') {
+      next.announcementText = body.announcementText.trim().slice(0, 400);
+    }
+    if (typeof body.announcementTitle === 'string') {
+      next.announcementTitle = body.announcementTitle.trim().slice(0, 100);
+    }
+    if (typeof body.announcementDetail === 'string') {
+      next.announcementDetail = body.announcementDetail.trim().slice(0, 1000);
+    }
+    if (typeof body.maintenanceMessage === 'string') {
+      next.maintenanceMessage = body.maintenanceMessage.trim().slice(0, 300);
+    }
+    if (typeof body.defaultInviteCode === 'string') {
+      next.defaultInviteCode = body.defaultInviteCode.trim().slice(0, 32);
+    }
+
+    const boolKeys: (keyof SiteSettings)[] = [
+      'maintenanceMode',
+      'registrationEnabled',
+      'depositsEnabled',
+      'withdrawalsEnabled',
+      'wingoEnabled',
+      'crashEnabled',
+      'superAceEnabled',
+    ];
+    for (const k of boolKeys) {
+      if (typeof body[k] === 'boolean') {
+        (next as unknown as Record<string, unknown>)[k] = body[k];
+      }
+    }
+
+    if (body.minDeposit !== undefined) {
+      const v = Number(body.minDeposit);
+      if (Number.isFinite(v) && v >= 1) next.minDeposit = Number(v.toFixed(2));
+    }
+    if (body.minWithdraw !== undefined) {
+      const v = Number(body.minWithdraw);
+      if (Number.isFinite(v) && v >= 1) next.minWithdraw = Number(v.toFixed(2));
+    }
+
+    if (Array.isArray(body.banners)) {
+      next.banners = body.banners
+        .slice(0, 12)
+        .map((b: Partial<HomeBannerItem>, idx: number) => ({
+          id: String(b.id || `banner-${Date.now()}-${idx}`).slice(0, 60),
+          src: sanitizeSafeUrl(String(b.src || ''), '/assets/banners/home_video_banner.png'),
+          alt: String(b.alt || 'Homepage Banner').slice(0, 160),
+          to: sanitizeSafeUrl(String(b.to || '/activity'), '/activity'),
+          active: b.active !== false,
+        }))
+        .filter((b: HomeBannerItem) => Boolean(b.src));
+    }
+
+    next.updatedAt = new Date().toISOString();
+    store.site = next;
+
+    scheduleLocalSave();
+    void syncPlatformKeyToSupabase('site_settings', store.site);
+    broadcastEvent('site', buildPublicPayload());
+    broadcastAdminRefresh();
+
+    res.json({ ok: true, site: store.site });
+  });
+
+  app.post('/api/admin/users/:id/balance', requireAdmin, (req, res) => {
+    const user = store.users.find((u) => u.id === req.params.id);
+    if (!user) {
+      res.status(404).json({ ok: false, error: 'User not found.' });
+      return;
+    }
+    const mode = String(req.body?.mode || 'add');
+    const amount = Number(req.body?.amount);
+    const note = String(req.body?.note || 'Admin balance adjustment').slice(0, 140);
+
+    if (!Number.isFinite(amount) || amount < 0 || amount > 100_000_000) {
+      res.status(400).json({ ok: false, error: 'Invalid balance amount.' });
+      return;
+    }
+
+    let delta = 0;
+    if (mode === 'add') {
+      delta = amount;
+      user.balance = Number((user.balance + amount).toFixed(2));
+      if (req.body?.countAsDeposit) {
+        user.hasDeposited = true;
+        user.totalDeposit = Number((user.totalDeposit + amount).toFixed(2));
+      }
+    } else if (mode === 'deduct') {
+      const nextBal = Math.max(0, Number((user.balance - amount).toFixed(2)));
+      delta = nextBal - user.balance;
+      user.balance = nextBal;
+    } else if (mode === 'set') {
+      delta = Number((amount - user.balance).toFixed(2));
+      user.balance = Number(amount.toFixed(2));
+    } else {
+      res.status(400).json({ ok: false, error: 'Invalid balance operation.' });
+      return;
+    }
+
+    const tx: StoredTransaction = {
+      id: makeOrderNo('ADM'),
+      userId: user.id,
+      type: delta >= 0 ? 'Bonus' : 'Withdraw',
+      method: 'Admin Control',
+      amount: Math.abs(Number(delta.toFixed(2))),
+      status: 'Completed',
+      timestamp: formatNowTs(),
+      note,
+    };
+    store.transactions.unshift(tx);
+
+    scheduleLocalSave();
+    void syncUserToSupabase(user);
+    void syncTxToSupabase(tx);
+
+    broadcastUserUpdate(user);
+    broadcastAdminRefresh();
+
+    res.json({ ok: true, user: toSafeUser(user) });
+  });
+
+  app.post('/api/admin/users/:id/ban', requireAdmin, (req, res) => {
+    const user = store.users.find((u) => u.id === req.params.id);
+    if (!user) {
+      res.status(404).json({ ok: false, error: 'User not found.' });
+      return;
+    }
+    const banned = Boolean(req.body?.banned);
+    user.isBanned = banned;
+    user.banReason = banned ? String(req.body?.reason || 'Policy violation').slice(0, 180) : null;
+
+    scheduleLocalSave();
+    void syncUserToSupabase(user);
+    broadcastUserUpdate(user);
+    broadcastAdminRefresh();
+
+    res.json({ ok: true, user: toSafeUser(user) });
+  });
+
+  app.post('/api/admin/users/:id/update', requireAdmin, (req, res) => {
+    const user = store.users.find((u) => u.id === req.params.id);
+    if (!user) {
+      res.status(404).json({ ok: false, error: 'User not found.' });
+      return;
+    }
+    const body = req.body || {};
+    if (typeof body.username === 'string' && body.username.trim()) {
+      user.username = body.username.trim().slice(0, 40);
+    }
+    if (typeof body.phone === 'string' && /^[0-9+]{8,15}$/.test(body.phone.trim())) {
+      const candidate = body.phone.trim();
+      const collision = store.users.some((u) => u.id !== user.id && u.phone === candidate);
+      if (!collision) user.phone = candidate;
+    }
+    if (body.vipLevel !== undefined) {
+      const v = Math.floor(Number(body.vipLevel));
+      if (Number.isFinite(v) && v >= 0 && v <= 10) user.vipLevel = v;
+    }
+    if (body.exp !== undefined) {
+      const e = Math.floor(Number(body.exp));
+      if (Number.isFinite(e) && e >= 0) user.exp = e;
+    }
+    if (typeof body.hasDeposited === 'boolean') {
+      user.hasDeposited = body.hasDeposited;
+    }
+    if (typeof body.newPassword === 'string' && body.newPassword.length >= 6) {
+      user.passwordHash = hashPassword(body.newPassword);
+    }
+
+    scheduleLocalSave();
+    void syncUserToSupabase(user);
+    broadcastUserUpdate(user);
+    broadcastAdminRefresh();
+
+    res.json({ ok: true, user: toSafeUser(user) });
+  });
+
+  // One-click Admin Login Into Any User Account
+  app.post('/api/admin/users/:id/impersonate', requireAdmin, (req, res) => {
+    const user = store.users.find((u) => u.id === req.params.id);
+    if (!user) {
+      res.status(404).json({ ok: false, error: 'User not found.' });
+      return;
+    }
+    const token = signToken({ sub: user.id, role: 'user', impersonatedByAdmin: true }, 60 * 60 * 2);
+    setSessionCookie(res, 'l7_user_session', token, 60 * 60 * 2, req);
+    res.json({
+      ok: true,
+      user: toSafeUser(user),
+      token,
+      transactions: store.transactions.filter((t) => t.userId === user.id).slice(0, 100),
+      bets: store.bets.filter((b) => b.userId === user.id).slice(0, 100),
+    });
+  });
+
+  app.post('/api/admin/transactions/:txId/status', requireAdmin, (req, res) => {
+    const tx = store.transactions.find((t) => t.id === req.params.txId);
+    if (!tx) {
+      res.status(404).json({ ok: false, error: 'Transaction not found.' });
+      return;
+    }
+    const nextStatus = String(req.body?.status || '').slice(0, 32);
+    if (!['Completed', 'Rejected', 'Pending'].includes(nextStatus)) {
+      res.status(400).json({ ok: false, error: 'Invalid status.' });
+      return;
+    }
+    const prevStatus = tx.status;
+    tx.status = nextStatus;
+
+    // Refund user balance if a pending withdrawal is rejected
+    if (tx.type === 'Withdraw' && prevStatus === 'Pending' && nextStatus === 'Rejected') {
+      const user = store.users.find((u) => u.id === tx.userId);
+      if (user) {
+        user.balance = Number((user.balance + tx.amount).toFixed(2));
+        user.totalWithdraw = Math.max(0, Number((user.totalWithdraw - tx.amount).toFixed(2)));
+        void syncUserToSupabase(user);
+        broadcastUserUpdate(user);
+      }
+    }
+
+    scheduleLocalSave();
+    void syncTxToSupabase(tx);
+    broadcastAdminRefresh();
+    res.json({ ok: true, transaction: tx });
+  });
+
+  // =====================================================================
+  // Vite Dev Middleware or Static Production Build
+  // =====================================================================
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: false },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(process.cwd(), 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(
+      `L7 Server running on http://0.0.0.0:${PORT} · Sync mode: ${
+        HAS_SUPABASE ? 'Supabase Realtime' : 'Local Live Server (SSE)'
+      }`
+    );
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Fatal server startup error:', err);
+  process.exit(1);
+});

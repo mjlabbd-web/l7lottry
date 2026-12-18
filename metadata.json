@@ -1,0 +1,6 @@
+{
+  "name": "a9pay.com",
+  "description": "a9pay.com — Mobile-first interactive gaming platform UI with WinGo, Wallet, Deposit, Withdraw, VIP, Promotion, and Account management in demo mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
