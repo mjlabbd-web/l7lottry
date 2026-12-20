@@ -196,6 +196,7 @@ interface PlatformContextValue {
   claimDemoBonus: (amount: number, label: string) => boolean;
   redeemGiftCode: (code: string) => Promise<{ ok: boolean; amount?: number; error?: string }>;
   refreshBalance: () => void;
+  applyServerUserSnapshot: (u: DemoUser) => void;
   setBoundBkash: (num: string) => void;
   setBoundNagad: (num: string) => void;
   setBoundUsdt: (addr: string) => void;
@@ -722,11 +723,18 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (amount <= 0 || Number.isNaN(amount)) {
         return { ok: false, error: 'Enter a valid withdrawal amount.' };
       }
+      const cards = Array.isArray(userRef.current?.bankCards) ? userRef.current!.bankCards! : [];
+      if (cards.length === 0) {
+        return {
+          ok: false,
+          error: 'উত্তোলনের আগে ব্যাংক কার্ড সেটআপ করুন।',
+        };
+      }
       const remTurnover = Number(userRef.current?.remainingTurnover ?? 0);
       if (remTurnover > 0) {
         return {
           ok: false,
-          error: `Complete ৳${remTurnover.toFixed(2)} more betting turnover (2x required) before withdrawing.`,
+          error: `উত্তোলনের আগে আরও ৳${remTurnover.toFixed(2)} বেটিং টার্নওভার সম্পূর্ণ করুন।`,
         };
       }
       if (amount > balance) {
@@ -1861,6 +1869,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         claimDemoBonus,
         redeemGiftCode,
         refreshBalance,
+        applyServerUserSnapshot,
         setBoundBkash,
         setBoundNagad,
         setBoundUsdt,

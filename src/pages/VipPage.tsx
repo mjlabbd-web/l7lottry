@@ -1,21 +1,21 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Check, ChevronLeft, Crown, Lock } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { AnimeAvatar } from '../components/BrandIllustrations';
 import { ModalSheet } from '../components/ModalSheet';
 import { usePlatform } from '../context/PlatformContext';
+import { apiRequest } from '../services/apiClient';
+import { DemoUser } from '../types/platform';
+
+const VIP_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 
 interface VipCardConfig {
   level: number;
   name: string;
-  targetExp: number;
-  maintenanceExp?: number;
+  targetBet: number;
+  bonus: number;
   gradient: string;
   badgeImg: string;
-  levelUpWallet: number;
-  levelUpDiamond: number;
-  monthlyWallet: number;
-  monthlyDiamond: number;
   safePct: string;
   rebatePct: string;
 }
@@ -24,71 +24,91 @@ const VIP_CARDS: VipCardConfig[] = [
   {
     level: 1,
     name: 'VIP1',
-    targetExp: 1000,
-    maintenanceExp: 5000,
+    targetBet: 1000,
+    bonus: 20,
     gradient: 'from-[#A5B5CD] via-[#8E9EB8] to-[#7486A3]',
     badgeImg: '/assets/icons/vip_badge_1.png',
-    levelUpWallet: 30,
-    levelUpDiamond: 1,
-    monthlyWallet: 0,
-    monthlyDiamond: 2,
     safePct: '0.1%',
     rebatePct: '0.6%',
   },
   {
     level: 2,
     name: 'VIP2',
-    targetExp: 50000,
+    targetBet: 50000,
+    bonus: 60,
     gradient: 'from-[#F1B27A] via-[#DF9759] to-[#CC7D3F]',
     badgeImg: '/assets/icons/vip_badge_2.png',
-    levelUpWallet: 60,
-    levelUpDiamond: 2,
-    monthlyWallet: 0,
-    monthlyDiamond: 5,
     safePct: '0.1%',
     rebatePct: '0.6%',
   },
   {
     level: 3,
     name: 'VIP3',
-    targetExp: 200000,
+    targetBet: 200000,
+    bonus: 120,
     gradient: 'from-[#FF8F8E] via-[#F67676] to-[#E55E64]',
     badgeImg: '/assets/icons/vip_badge_3.png',
-    levelUpWallet: 120,
-    levelUpDiamond: 4,
-    monthlyWallet: 360,
-    monthlyDiamond: 10,
     safePct: '0.15%',
     rebatePct: '0.6%',
   },
   {
     level: 4,
     name: 'VIP4',
-    targetExp: 500000,
+    targetBet: 500000,
+    bonus: 580,
     gradient: 'from-[#65C9FF] via-[#45AFF9] to-[#2792EB]',
     badgeImg: '/assets/icons/vip_badge_4.png',
-    levelUpWallet: 580,
-    levelUpDiamond: 8,
-    monthlyWallet: 900,
-    monthlyDiamond: 25,
     safePct: '0.2%',
     rebatePct: '0.65%',
   },
 ];
 
+function getRemainingDays(lastClaimAt?: number): number {
+  if (!lastClaimAt || !Number.isFinite(lastClaimAt)) return 0;
+  const diff = lastClaimAt + VIP_COOLDOWN_MS - Date.now();
+  if (diff <= 0) return 0;
+  return Math.ceil(diff / (24 * 60 * 60 * 1000));
+}
+
 export const VipPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, bets, claimDemoBonus, showToast } = usePlatform();
+  const { user, bets, applyServerUserSnapshot, showToast } = usePlatform();
   const carouselRef = useRef<HTMLDivElement | null>(null);
 
   const [selectedLevel, setSelectedLevel] = useState<number>(1);
   const [bottomTab, setBottomTab] = useState<'history' | 'rules'>('history');
-  const [receivedLevels, setReceivedLevels] = useState<number[]>([]);
+  const [claiming, setClaiming] = useState(false);
   const [rebateDetailsOpen, setRebateDetailsOpen] = useState(false);
 
-  const currentExp = user?.exp ?? 13990;
-  const currentVipLevel = user?.vipLevel ?? 1;
+  // Authoritative real betting total from server (starts at 0 on registration!)
+  const totalBetting = Math.max(0, Number(user?.completedTurnover ?? 0));
+  const vipClaims = useMemo(() => user?.vipClaims || {}, [user?.vipClaims]);
+
+  // Derived achieved VIP level based strictly on real betting volume
+  const achievedVipLevel = useMemo(() => {
+    let lv = 0;
+    for (const c of VIP_CARDS) {
+      if (totalBetting >= c.targetBet) lv = c.level;
+    }
+    return lv;
+  }, [totalBetting]);
+
   const activeTier = VIP_CARDS.find((c) => c.level === selectedLevel) || VIP_CARDS[0];
+  const activeAchieved = totalBetting >= activeTier.targetBet;
+  const activeLastClaim = Number(vipClaims[String(activeTier.level)] || 0);
+  const activeCooldownDays = getRemainingDays(activeLastClaim);
+  const canCollectActive = activeAchieved && activeCooldownDays === 0;
+
+  // Top "Payout time" countdown card: shows exact days remaining for the active tier's next monthly collect
+  const payoutDaysLabel = useMemo(() => {
+    if (activeCooldownDays > 0) return `${activeCooldownDays}`;
+    const anyClaimedDays = VIP_CARDS.map((c) => getRemainingDays(Number(vipClaims[String(c.level)] || 0)))
+      .filter((d) => d > 0);
+    if (anyClaimedDays.length > 0 && !canCollectActive) {
+      return `${Math.min(...anyClaimedDays)}`;
+    }
+    return canCollectActive ? '0' : '30';
+  }, [activeCooldownDays, canCollectActive, vipClaims]);
 
   const handleSelectCard = (level: number, idx: number) => {
     setSelectedLevel(level);
@@ -96,26 +116,46 @@ export const VipPage: React.FC = () => {
     el?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
   };
 
-  const handleClaimLevelUp = () => {
-    if (receivedLevels.includes(activeTier.level)) {
-      showToast(`${activeTier.name} level up reward already received.`, 'info');
+  const handleClaimLevelBonus = async () => {
+    if (!activeAchieved) {
+      showToast(
+        `${activeTier.name} আনলক করতে মোট ৳${activeTier.targetBet.toLocaleString()} বেটিং সম্পূর্ণ করুন।`,
+        'error'
+      );
       return;
     }
-    if (activeTier.level > currentVipLevel && currentExp < activeTier.targetExp) {
-      showToast(`Reach ${activeTier.targetExp.toLocaleString()} EXP to unlock ${activeTier.name}!`, 'error');
+    if (activeCooldownDays > 0) {
+      showToast(
+        `${activeTier.name} বোনাস আবার কালেক্ট করতে ${activeCooldownDays} দিন বাকি আছে।`,
+        'info'
+      );
       return;
     }
-    const ok = claimDemoBonus(activeTier.levelUpWallet, `${activeTier.name} Level up rewards`);
-    if (ok) {
-      setReceivedLevels((prev) => [...prev, activeTier.level]);
+    setClaiming(true);
+    try {
+      const res = await apiRequest<{ user?: DemoUser; bonus?: number }>('/api/vip/claim', {
+        method: 'POST',
+        body: JSON.stringify({ level: activeTier.level }),
+      });
+      if (!res.ok) {
+        showToast(res.error || 'VIP বোনাস কালেক্ট করা যায়নি।', 'error');
+        return;
+      }
+      if (res.user) {
+        applyServerUserSnapshot(res.user);
+      }
+      showToast(
+        `${activeTier.name} বোনাস ৳${res.bonus ?? activeTier.bonus} সফলভাবে কালেক্ট হয়েছে! আবার ৩০ দিন পর কালেক্ট করতে পারবেন।`,
+        'success'
+      );
+    } finally {
+      setClaiming(false);
     }
   };
 
-  const isReceived = receivedLevels.includes(activeTier.level);
-
   return (
     <div className="min-h-screen bg-[#060A1F] text-white pb-8">
-      {/* Top Royal Blue Header Bar matching LOTTERY7 theme */}
+      {/* Top Royal Blue Header Bar */}
       <header className="sticky top-0 z-30 bg-[#1EA3EC] text-white">
         <div className="max-w-4xl mx-auto h-[50px] px-3 flex items-center justify-between">
           <button
@@ -150,37 +190,40 @@ export const VipPage: React.FC = () => {
                   </svg>
                 </span>
                 <span className="-ml-2 pl-2.5 pr-2.5 py-0.5 rounded-r-full bg-gradient-to-r from-[#CBD5E1] to-[#94A3B8] text-white text-[10px] font-black italic tracking-wide shadow border border-white/70">
-                  VIP{currentVipLevel}
+                  VIP{achievedVipLevel}
                 </span>
               </div>
 
               <div className="text-[15px] font-medium tracking-wide text-white">
-                {user?.username || 'sohag'}
+                {user?.username || 'User'}
               </div>
             </div>
           </div>
         </div>
 
-        {/* Overlapping EXP & Payout Time Cards */}
+        {/* Overlapping Betting Progress & Monthly Days Left Cards */}
         <div className="px-3.5 -mt-6 space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div className="rounded-xl bg-[#0C1338] border border-[#1D2C73] py-3 px-3 text-center shadow-[0_6px_18px_rgba(4,9,30,0.45)]">
               <div className="text-[16px] font-bold text-[#FFD13B] font-mono-num">
-                {currentExp} EXP
+                ৳{totalBetting.toFixed(0)} BET
               </div>
-              <div className="text-[12px] text-[#9BA8D6] mt-0.5">My experience</div>
+              <div className="text-[12px] text-[#9BA8D6] mt-0.5">Total Betting</div>
             </div>
             <div className="rounded-xl bg-[#0C1338] border border-[#1D2C73] py-3 px-3 text-center shadow-[0_6px_18px_rgba(4,9,30,0.45)]">
               <div className="text-[16px] font-bold text-white font-mono-num">
-                16 <span className="text-[12px] font-normal text-[#9BA8D6]">Days</span>
+                {payoutDaysLabel}{' '}
+                <span className="text-[12px] font-normal text-[#9BA8D6]">
+                  {canCollectActive ? 'Ready' : 'Days Left'}
+                </span>
               </div>
-              <div className="text-[12px] text-[#9BA8D6] mt-0.5">Payout time</div>
+              <div className="text-[12px] text-[#9BA8D6] mt-0.5">Next Collect Time</div>
             </div>
           </div>
 
-          {/* Monthly Settlement Notice */}
+          {/* Monthly Cycle Notice */}
           <div className="rounded-lg bg-[#0C1338] border border-[#1D2C73] px-3 py-2 text-center text-[11.5px] text-[#9BA8D6]">
-            VIP level rewards are settled at 2:00 am on the 1st of every month
+            লেভেল সম্পূর্ণ হলে বোনাস কালেক্ট করা যাবে · কালেক্ট করার ৩০ দিন পর আবার কালেক্ট করতে পারবেন
           </div>
 
           {/* Swipeable VIP1 - VIP4 Cards Carousel */}
@@ -189,12 +232,12 @@ export const VipPage: React.FC = () => {
             className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 no-scrollbar"
           >
             {VIP_CARDS.map((card, idx) => {
-              const achieved = card.level <= currentVipLevel || currentExp >= card.targetExp;
+              const achieved = totalBetting >= card.targetBet;
               const isSelected = card.level === selectedLevel;
-              const remaining = Math.max(0, card.targetExp - currentExp);
-              const pct = achieved
-                ? 100
-                : Math.min(100, Math.max(3, Math.round((currentExp / card.targetExp) * 100)));
+              const remaining = Math.max(0, card.targetBet - totalBetting);
+              const rawPct = card.targetBet > 0 ? Math.floor((totalBetting / card.targetBet) * 100) : 0;
+              const pct = achieved ? 100 : Math.min(99, Math.max(0, rawPct));
+              const cooldownDays = getRemainingDays(Number(vipClaims[String(card.level)] || 0));
 
               return (
                 <button
@@ -217,7 +260,7 @@ export const VipPage: React.FC = () => {
                             <span className="w-4 h-4 rounded-full bg-[#38C65B] flex items-center justify-center">
                               <Check className="w-3 h-3 text-white stroke-[3]" />
                             </span>
-                            <span>Achieved</span>
+                            <span>Complete</span>
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 text-[12px] font-medium text-white/95">
@@ -230,24 +273,27 @@ export const VipPage: React.FC = () => {
                       </div>
 
                       {achieved ? (
-                        <div className="inline-block rounded-md border border-white/50 px-2 py-0.5 text-[11px] font-medium text-white/95">
-                          Dear {card.name} customer
+                        <div className="inline-block rounded-md border border-white/50 px-2 py-0.5 text-[11px] font-semibold text-white">
+                          {cooldownDays > 0
+                            ? `Next collect in ${cooldownDays} days`
+                            : `Bonus ৳${card.bonus} Ready to Collect!`}
                         </div>
                       ) : (
                         <div className="space-y-2">
                           <div className="text-[12px] text-white/95 leading-snug">
                             Upgrading {card.name} requires
                             <br />
-                            <span className="font-mono-num font-semibold">{remaining}EXP</span>
+                            <span className="font-mono-num font-semibold">
+                              ৳{remaining.toLocaleString()} BET
+                            </span>
                           </div>
                           <div className="inline-block rounded-md border border-white/55 px-2 py-0.5 text-[11px] font-medium text-white">
-                            Bet ৳1=1EXP
+                            Bonus: ৳{card.bonus}
                           </div>
                         </div>
                       )}
                     </div>
 
-                    {/* Right Cropped VIP Star Emblem */}
                     <img
                       src={card.badgeImg}
                       alt={card.name}
@@ -258,46 +304,18 @@ export const VipPage: React.FC = () => {
 
                   {/* Card Progress Footer */}
                   <div className="mt-3 space-y-1">
-                    {achieved ? (
-                      <>
-                        <div className="text-[11px] text-white/90">Level maintenance</div>
-                        <div className="flex items-center justify-between text-[11px] font-mono-num">
-                          <span className="bg-white/20 px-1.5 py-0.5 rounded">
-                            {card.targetExp}/{card.targetExp}
-                          </span>
-                          <span>100% Completed</span>
-                        </div>
-                        <div className="h-2 rounded-full bg-black/15 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#FFE082] to-[#FBBF24]"
-                            style={{ width: '100%' }}
-                          />
-                        </div>
-                        <div className="text-[10.5px] text-white/90 leading-tight pt-0.5">
-                          Incomplete will be deducted by the system
-                          <br />
-                          [{card.maintenanceExp || 5000}EXP]
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="text-right text-[11px] font-semibold font-mono-num text-white/95">
-                          {card.name}
-                        </div>
-                        <div className="h-2 rounded-full bg-black/20 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#FDE047] to-[#F59E0B]"
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] font-mono-num pt-0.5">
-                          <span className="bg-black/20 px-1.5 py-0.5 rounded">
-                            {currentExp}/{card.targetExp}
-                          </span>
-                          <span>{card.targetExp} EXP can be leveled up</span>
-                        </div>
-                      </>
-                    )}
+                    <div className="flex items-center justify-between text-[11px] font-mono-num">
+                      <span className="bg-black/20 px-1.5 py-0.5 rounded">
+                        ৳{Math.min(totalBetting, card.targetBet).toFixed(0)} / ৳{card.targetBet.toLocaleString()}
+                      </span>
+                      <span className="font-bold">{pct}% Completed</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-black/20 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#FDE047] to-[#F59E0B] transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
                   </div>
                 </button>
               );
@@ -306,15 +324,26 @@ export const VipPage: React.FC = () => {
 
           {/* VIP{N} Benefits Level Card */}
           <div className="rounded-2xl bg-[#0C1338] border border-[#1D2C73] p-3.5 shadow-[0_6px_18px_rgba(4,9,30,0.45)] space-y-3">
-            <div className="flex items-center gap-2 pb-2 border-b border-white/10">
-              <span className="text-[#38BDF8] text-lg">💎</span>
-              <h2 className="text-[15px] font-bold text-white">
-                {activeTier.name} Benefits level
-              </h2>
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10">
+              <div className="flex items-center gap-2">
+                <span className="text-[#38BDF8] text-lg">💎</span>
+                <h2 className="text-[15px] font-bold text-white">
+                  {activeTier.name} Benefits level
+                </h2>
+              </div>
+              <span
+                className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                  activeAchieved
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                    : 'bg-slate-700/60 text-slate-300'
+                }`}
+              >
+                {activeAchieved ? 'Complete' : '0%' === `${Math.floor((totalBetting / activeTier.targetBet) * 100)}%` ? '0% Complete' : `${Math.min(99, Math.floor((totalBetting / activeTier.targetBet) * 100))}%`}
+              </span>
             </div>
 
             <div className="space-y-3.5">
-              {/* Row 1: Level up rewards */}
+              {/* Row 1: Level up / Monthly Collect bonus */}
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-3 min-w-0">
                   <img
@@ -325,25 +354,21 @@ export const VipPage: React.FC = () => {
                     className="w-11 h-11 rounded-xl border border-[#F59E0B]/45 object-cover shrink-0"
                   />
                   <div className="min-w-0">
-                    <div className="text-[14px] font-medium text-white">Level up rewards</div>
+                    <div className="text-[14px] font-medium text-white">VIP Level Bonus</div>
                     <div className="text-[11.5px] text-[#8B97C6] leading-tight">
-                      Each account can only receive 1 time
+                      Bet ৳{activeTier.targetBet.toLocaleString()} · Collect every 30 days
                     </div>
                   </div>
                 </div>
                 <div className="space-y-1 shrink-0">
-                  <div className="w-20 py-0.5 px-2 rounded bg-[#080D29] border border-[#1D2C73] text-[#FFD13B] text-[12px] font-semibold font-mono-num flex items-center justify-between">
-                    <span>👛</span>
-                    <span>{activeTier.levelUpWallet}</span>
-                  </div>
-                  <div className="w-20 py-0.5 px-2 rounded bg-[#080D29] border border-[#1D2C73] text-[#FFD13B] text-[12px] font-semibold font-mono-num flex items-center justify-between">
-                    <span>🪙</span>
-                    <span>{activeTier.levelUpDiamond}</span>
+                  <div className="w-24 py-1 px-2.5 rounded bg-[#080D29] border border-[#1D2C73] text-[#FFD13B] text-[13px] font-bold font-mono-num flex items-center justify-between">
+                    <span>৳</span>
+                    <span>{activeTier.bonus}</span>
                   </div>
                 </div>
               </div>
 
-              {/* Row 2: Monthly reward */}
+              {/* Row 2: Monthly cooldown */}
               <div className="flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-3 min-w-0">
                   <img
@@ -354,21 +379,14 @@ export const VipPage: React.FC = () => {
                     className="w-11 h-11 rounded-xl border border-[#EC4899]/45 object-cover shrink-0"
                   />
                   <div className="min-w-0">
-                    <div className="text-[14px] font-medium text-white">Monthly reward</div>
+                    <div className="text-[14px] font-medium text-white">Monthly Reward Reset</div>
                     <div className="text-[11.5px] text-[#8B97C6] leading-tight">
-                      Each account can only receive 1 time per month
+                      Collect again after 1 month (30 days)
                     </div>
                   </div>
                 </div>
-                <div className="space-y-1 shrink-0">
-                  <div className="w-20 py-0.5 px-2 rounded bg-[#080D29] border border-[#1D2C73] text-[#FFD13B] text-[12px] font-semibold font-mono-num flex items-center justify-between">
-                    <span>👛</span>
-                    <span>{activeTier.monthlyWallet}</span>
-                  </div>
-                  <div className="w-20 py-0.5 px-2 rounded bg-[#080D29] border border-[#1D2C73] text-[#FFD13B] text-[12px] font-semibold font-mono-num flex items-center justify-between">
-                    <span>🪙</span>
-                    <span>{activeTier.monthlyDiamond}</span>
-                  </div>
+                <div className="w-24 py-1 px-2 rounded bg-[#080D29] border border-[#1D2C73] text-sky-300 text-[11.5px] font-bold font-mono-num text-center shrink-0">
+                  {activeCooldownDays > 0 ? `${activeCooldownDays} Days` : activeAchieved ? 'Ready' : 'Locked'}
                 </div>
               </div>
 
@@ -389,7 +407,7 @@ export const VipPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
-                <div className="w-20 py-1 px-2 rounded bg-[#080D29] border border-[#1D2C73] text-[#FFD13B] text-[12px] font-semibold font-mono-num flex items-center justify-between shrink-0">
+                <div className="w-24 py-1 px-2 rounded bg-[#080D29] border border-[#1D2C73] text-[#FFD13B] text-[12px] font-semibold font-mono-num flex items-center justify-between shrink-0">
                   <span>🔐</span>
                   <span>{activeTier.safePct}</span>
                 </div>
@@ -412,7 +430,7 @@ export const VipPage: React.FC = () => {
                     </div>
                   </div>
                 </div>
-                <div className="w-20 py-1 px-2 rounded bg-[#080D29] border border-[#1D2C73] text-[#FFD13B] text-[12px] font-semibold font-mono-num flex items-center justify-between shrink-0">
+                <div className="w-24 py-1 px-2 rounded bg-[#080D29] border border-[#1D2C73] text-[#FFD13B] text-[12px] font-semibold font-mono-num flex items-center justify-between shrink-0">
                   <span>🪙</span>
                   <span>{activeTier.rebatePct}</span>
                 </div>
@@ -428,7 +446,7 @@ export const VipPage: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              {/* Benefit Card 1: Level up rewards */}
+              {/* Benefit Card 1: Collect VIP Bonus */}
               <div className="space-y-2">
                 <div className="rounded-xl overflow-hidden bg-[#080D29] border border-[#1D2C73]">
                   <img
@@ -438,22 +456,35 @@ export const VipPage: React.FC = () => {
                     className="w-full h-24 object-cover"
                   />
                   <div className="p-2.5 space-y-1">
-                    <div className="text-[13.5px] font-medium text-white">Level up rewards</div>
+                    <div className="text-[13.5px] font-medium text-white">
+                      {activeTier.name} Bonus (৳{activeTier.bonus})
+                    </div>
                     <div className="text-[11px] text-[#9BA8D6] leading-snug">
-                      Each account can only receive 1 time
+                      {activeCooldownDays > 0
+                        ? `আবার কালেক্ট করতে ${activeCooldownDays} দিন বাকি`
+                        : activeAchieved
+                          ? 'লেভেল সম্পূর্ণ! বোনাস কালেক্ট করুন'
+                          : `৳${activeTier.targetBet.toLocaleString()} বেটিং প্রয়োজন`}
                     </div>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={handleClaimLevelUp}
-                  className={`w-full py-1.5 rounded-full text-[13px] font-semibold transition-all cursor-pointer ${
-                    isReceived
-                      ? 'bg-[#131E54] border border-[#1D2C73] text-[#9BA8D6]'
-                      : 'l7-cta-gradient text-white shadow-md hover:opacity-95'
+                  disabled={claiming || !canCollectActive}
+                  onClick={() => void handleClaimLevelBonus()}
+                  className={`w-full py-2 rounded-full text-[13px] font-bold transition-all cursor-pointer disabled:cursor-not-allowed ${
+                    canCollectActive
+                      ? 'l7-cta-gradient text-white shadow-md hover:opacity-95'
+                      : 'bg-[#131E54] border border-[#1D2C73] text-[#9BA8D6]'
                   }`}
                 >
-                  {isReceived ? 'Received' : 'Receive'}
+                  {claiming
+                    ? 'Collecting...'
+                    : activeCooldownDays > 0
+                      ? `${activeCooldownDays} Days Left`
+                      : activeAchieved
+                        ? `Collect ৳${activeTier.bonus}`
+                        : `Locked (৳${activeTier.bonus})`}
                 </button>
               </div>
 
@@ -533,13 +564,15 @@ export const VipPage: React.FC = () => {
                   <div className="py-3 flex items-center justify-between">
                     <div>
                       <div className="text-[13.5px] font-semibold text-[#38BDF8]">
-                        Experience Bonus
+                        Total Betting Progress
                       </div>
-                      <div className="text-[11.5px] text-[#8B97C6] mt-0.5">Betting EXP</div>
+                      <div className="text-[11.5px] text-[#8B97C6] mt-0.5">
+                        Start betting to unlock VIP1 (৳1,000)
+                      </div>
                     </div>
                     <div className="text-right font-mono-num">
-                      <div className="font-bold text-[#25C16F]">+{currentExp} EXP</div>
-                      <div className="text-[11px] text-[#8B97C6]">VIP{currentVipLevel}</div>
+                      <div className="font-bold text-[#FFD13B]">৳{totalBetting.toFixed(0)}</div>
+                      <div className="text-[11px] text-[#8B97C6]">VIP{achievedVipLevel}</div>
                     </div>
                   </div>
                 ) : (
@@ -547,16 +580,14 @@ export const VipPage: React.FC = () => {
                     <div key={b.id} className="py-2.5 flex items-center justify-between">
                       <div>
                         <div className="text-[13px] font-semibold text-[#38BDF8]">
-                          Experience Bonus
+                          Betting Progress
                         </div>
                         <div className="text-[11px] text-[#8B97C6]">
-                          Betting EXP · WinGo {b.mode}
+                          WinGo {b.mode} · {b.selection}
                         </div>
                       </div>
                       <div className="text-right font-mono-num">
-                        <div className="font-bold text-[#25C16F]">
-                          +{Math.round(b.amount * 10)} EXP
-                        </div>
+                        <div className="font-bold text-[#25C16F]">+৳{Number(b.amount).toFixed(2)}</div>
                         <div className="text-[11px] text-[#8B97C6]">{b.timestamp || 'Today'}</div>
                       </div>
                     </div>
@@ -566,16 +597,10 @@ export const VipPage: React.FC = () => {
             ) : (
               <div className="p-4 space-y-2 text-xs text-[#CBD5F5] leading-relaxed">
                 <p>
-                  <strong className="text-white">1. Promotion Standard:</strong> Bet ৳1 = 1 EXP.
-                  Higher EXP unlocks VIP1 through VIP4 rewards automatically.
+                  <strong className="text-white">1. VIP Level Requirements:</strong> রেজিস্ট্রেশনের পর সব লেভেল ০% থাকে। VIP1 (৳১,০০০ বেটিং → ৳২০ বোনাস), VIP2 (৳৫০,০০০ বেটিং → ৳৬০ বোনাস), VIP3 (৳২,০০,০০০ বেটিং → ৳১২০ বোনাস), VIP4 (৳৫,০০,০০০ বেটিং → ৳৫৮০ বোনাস)।
                 </p>
                 <p>
-                  <strong className="text-white">2. Monthly Settlement:</strong> VIP level rewards
-                  are settled at 2:00 am on the 1st of every month.
-                </p>
-                <p>
-                  <strong className="text-white">3. Deposit Requirement:</strong> Make a deposit
-                  first to unlock claiming VIP level rewards.
+                  <strong className="text-white">2. Monthly Bonus Cycle:</strong> যেকোনো লেভেল সম্পূর্ণ করে বোনাস কালেক্ট করলে ঠিক ১ মাস (৩০ দিন) পর আবার সেই লেভেলের বোনাস কালেক্ট করা যাবে। উপরে কতদিন বাকি আছে তা দেখা যাবে।
                 </p>
               </div>
             )}
@@ -595,9 +620,11 @@ export const VipPage: React.FC = () => {
               key={c.level}
               className="flex items-center justify-between rounded-xl bg-[#131E54] px-3 py-2.5 border border-[#1D2C73]"
             >
-              <span className="font-bold text-white">{c.name}</span>
+              <span className="font-bold text-white">
+                {c.name} (৳{c.targetBet.toLocaleString()} BET)
+              </span>
               <span className="font-mono-num font-bold text-[#FBBF24]">
-                Rebate {c.rebatePct} · Safe {c.safePct}
+                Bonus ৳{c.bonus} · Rebate {c.rebatePct}
               </span>
             </div>
           ))}

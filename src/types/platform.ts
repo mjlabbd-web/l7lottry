@@ -31,6 +31,16 @@ export enum TransactionStatus {
   REJECTED = 'Rejected',
 }
 
+export interface BankCardEntry {
+  provider: 'BKASH' | 'NAGAD';
+  holderName: string;
+  walletNumber: string;
+  maskedNumber: string;
+  createdAt: string;
+}
+
+export type VipClaimsMap = Record<string, number>;
+
 export interface DemoUser {
   id: string;
   username: string;
@@ -51,6 +61,8 @@ export interface DemoUser {
   requiredTurnover?: number;
   completedTurnover?: number;
   remainingTurnover?: number;
+  bankCards?: BankCardEntry[];
+  vipClaims?: VipClaimsMap;
 }
 
 export interface WinGoResult {

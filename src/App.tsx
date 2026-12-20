@@ -37,6 +37,7 @@ import { WalletPage } from './pages/WalletPage';
 import { WinGoPage } from './pages/WinGoPage';
 import { WithdrawHistoryPage } from './pages/WithdrawHistoryPage';
 import { WithdrawPage } from './pages/WithdrawPage';
+import { BankCardPage } from './pages/BankCardPage';
 
 const AppRouterInner: React.FC = () => {
   const location = useLocation();
@@ -189,6 +190,7 @@ const AppRouterInner: React.FC = () => {
         <Route path="/wallet" element={<WalletPage />} />
         <Route path="/deposit" element={<DepositPage />} />
         <Route path="/withdraw" element={<WithdrawPage />} />
+        <Route path="/bank-card" element={<BankCardPage />} />
         <Route path="/vip" element={<VipPage />} />
         <Route path="/customer-service" element={<CustomerServicePage />} />
         <Route path="/livechat" element={<LiveChatPage />} />

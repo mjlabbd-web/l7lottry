@@ -152,6 +152,30 @@ interface ActiveStakeEntry {
   updatedAt: number;
 }
 
+interface BankCardEntry {
+  provider: 'BKASH' | 'NAGAD';
+  holderName: string;
+  walletNumber: string;
+  maskedNumber: string;
+  createdAt: string;
+}
+
+type VipClaimsMap = Record<string, number>;
+
+const VIP_TIERS: { level: number; targetBet: number; bonus: number }[] = [
+  { level: 1, targetBet: 1000, bonus: 20 },
+  { level: 2, targetBet: 50000, bonus: 60 },
+  { level: 3, targetBet: 200000, bonus: 120 },
+  { level: 4, targetBet: 500000, bonus: 580 },
+];
+const VIP_MONTHLY_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+
+function maskWalletNumber(num: string): string {
+  const digits = num.replace(/\D/g, '');
+  if (digits.length < 7) return digits;
+  return `${digits.slice(0, 3)}****${digits.slice(-3)}`;
+}
+
 interface StoreSnapshot {
   adminPasswordHash: string | null;
   site: SiteSettings;
@@ -161,6 +185,8 @@ interface StoreSnapshot {
   crashControl: CrashAdminControl;
   giftCodes: GiftCodeRecord[];
   userTurnover: Record<string, UserTurnoverEntry>;
+  bankCards: Record<string, BankCardEntry[]>;
+  vipClaims: Record<string, VipClaimsMap>;
   ipRegistry: Record<string, IpRegistryEntry>;
   activeStakes: Record<string, ActiveStakeEntry>;
   users: StoredUser[];
@@ -326,6 +352,16 @@ function addCompletedTurnover(userId: string, betAmount: number) {
   void syncPlatformKeyToSupabase('user_turnover', store.userTurnover);
 }
 
+function getBankCards(userId: string): BankCardEntry[] {
+  if (!store.bankCards) store.bankCards = {};
+  return Array.isArray(store.bankCards[userId]) ? store.bankCards[userId] : [];
+}
+
+function getVipClaims(userId: string): VipClaimsMap {
+  if (!store.vipClaims) store.vipClaims = {};
+  return store.vipClaims[userId] || {};
+}
+
 function toSafeUser(u: StoredUser) {
   const t = getTurnover(u.id);
   return {
@@ -347,6 +383,8 @@ function toSafeUser(u: StoredUser) {
     requiredTurnover: t.required,
     completedTurnover: t.completed,
     remainingTurnover: t.remaining,
+    bankCards: getBankCards(u.id),
+    vipClaims: getVipClaims(u.id),
   };
 }
 
@@ -551,6 +589,8 @@ function createInitialStore(): StoreSnapshot {
     },
     giftCodes: [],
     userTurnover: {},
+    bankCards: {},
+    vipClaims: {},
     ipRegistry: {},
     activeStakes: {},
     users: [],
@@ -626,6 +666,10 @@ async function hydrateFromSupabase() {
           store.giftCodes = Array.isArray(val.codes) ? val.codes : [];
         } else if (row.key === 'user_turnover' && row.value) {
           store.userTurnover = row.value as Record<string, UserTurnoverEntry>;
+        } else if (row.key === 'bank_cards' && row.value) {
+          store.bankCards = row.value as Record<string, BankCardEntry[]>;
+        } else if (row.key === 'vip_claims' && row.value) {
+          store.vipClaims = row.value as Record<string, VipClaimsMap>;
         } else if (row.key === 'admin_auth' && row.value && typeof (row.value as { hash?: string }).hash === 'string') {
           store.adminPasswordHash = (row.value as { hash: string }).hash;
         }
@@ -1421,7 +1465,7 @@ async function startServer() {
       username: `User${id}`,
       phone,
       passwordHash: hashPassword(password),
-      vipLevel: 1,
+      vipLevel: 0,
       exp: 0,
       inviteCode: `L7${id}${crypto.randomInt(100, 999)}`,
       referredBy: inviteCodeRaw || store.site.defaultInviteCode || null,
@@ -1587,6 +1631,111 @@ async function startServer() {
     res.json({ ok: true, user: toSafeUser(user), transaction: tx });
   });
 
+  app.post('/api/wallet/bank-card', requireUser, (req, res) => {
+    const user = (req as Request & { authUser: StoredUser }).authUser;
+    const provider = String(req.body?.provider || '').trim().toUpperCase();
+    const holderName = String(req.body?.holderName || '').trim().slice(0, 60);
+    const walletNumber = String(req.body?.walletNumber || '').replace(/\s+/g, '');
+    const password = String(req.body?.password || '');
+
+    if (provider !== 'BKASH' && provider !== 'NAGAD') {
+      res.status(400).json({ ok: false, error: 'Select BKASH or NAGAD.' });
+      return;
+    }
+    if (holderName.length < 2) {
+      res.status(400).json({ ok: false, error: 'সঠিক নাম লিখুন।' });
+      return;
+    }
+    if (!/^01[3-9]\d{8}$/.test(walletNumber)) {
+      res.status(400).json({ ok: false, error: `সঠিক ১১ সংখ্যার ${provider} নাম্বার দিন।` });
+      return;
+    }
+    if (!password || !verifyPassword(password, user.passwordHash)) {
+      res.status(400).json({ ok: false, error: 'পাসওয়ার্ড সঠিক নয়।' });
+      return;
+    }
+    if (!store.bankCards) store.bankCards = {};
+    const existing = Array.isArray(store.bankCards[user.id]) ? store.bankCards[user.id] : [];
+    if (existing.length >= 2) {
+      res.status(400).json({ ok: false, error: 'সর্বোচ্চ ২টি ব্যাংক কার্ড সেটআপ সম্পন্ন হয়েছে। আর পরিবর্তন করা যাবে না।' });
+      return;
+    }
+    if (existing.some((c) => c.provider === provider)) {
+      res.status(400).json({ ok: false, error: `${provider} ব্যাংক কার্ড আগেই সেটআপ করা হয়েছে এবং পরিবর্তনযোগ্য নয়।` });
+      return;
+    }
+
+    const entry: BankCardEntry = {
+      provider: provider as 'BKASH' | 'NAGAD',
+      holderName,
+      walletNumber,
+      maskedNumber: maskWalletNumber(walletNumber),
+      createdAt: new Date().toISOString(),
+    };
+    store.bankCards[user.id] = [...existing, entry];
+    scheduleLocalSave();
+    void syncPlatformKeyToSupabase('bank_cards', store.bankCards);
+    broadcastUserUpdate(user);
+
+    res.json({ ok: true, user: toSafeUser(user), bankCards: store.bankCards[user.id] });
+  });
+
+  app.post('/api/vip/claim', requireUser, (req, res) => {
+    const user = (req as Request & { authUser: StoredUser }).authUser;
+    const level = Math.floor(Number(req.body?.level));
+    const tier = VIP_TIERS.find((t) => t.level === level);
+    if (!tier) {
+      res.status(400).json({ ok: false, error: 'Invalid VIP level.' });
+      return;
+    }
+    const turnover = getTurnover(user.id);
+    if (turnover.completed < tier.targetBet) {
+      res.status(400).json({
+        ok: false,
+        error: `VIP${level} আনলক করতে মোট ৳${tier.targetBet.toLocaleString()} বেটিং সম্পূর্ণ করুন।`,
+      });
+      return;
+    }
+    if (!store.vipClaims) store.vipClaims = {};
+    const userClaims = store.vipClaims[user.id] || {};
+    const lastClaim = Number(userClaims[String(level)] || 0);
+    if (lastClaim > 0 && Date.now() - lastClaim < VIP_MONTHLY_COOLDOWN_MS) {
+      const daysLeft = Math.ceil((lastClaim + VIP_MONTHLY_COOLDOWN_MS - Date.now()) / (24 * 60 * 60 * 1000));
+      res.status(400).json({
+        ok: false,
+        error: `VIP${level} বোনাস আবার কালেক্ট করতে ${daysLeft} দিন বাকি আছে।`,
+      });
+      return;
+    }
+
+    userClaims[String(level)] = Date.now();
+    store.vipClaims[user.id] = userClaims;
+    user.balance = Number((user.balance + tier.bonus).toFixed(2));
+    user.vipLevel = Math.max(user.vipLevel, level);
+
+    const tx: StoredTransaction = {
+      id: makeOrderNo('VIP'),
+      userId: user.id,
+      type: 'Bonus',
+      method: `VIP${level} Reward`,
+      amount: tier.bonus,
+      status: 'Completed',
+      timestamp: formatNowTs(),
+      note: `VIP${level} monthly bonus collected (next in 30 days)`,
+    };
+    store.transactions.unshift(tx);
+    scheduleLocalSave();
+    void syncPlatformKeyToSupabase('vip_claims', store.vipClaims);
+    void syncUserToSupabase(user);
+    void syncTxToSupabase(tx);
+    void syncPlatformKeyToSupabase('admin_tick', { at: Date.now() });
+
+    broadcastUserUpdate(user);
+    broadcastAdminRefresh();
+
+    res.json({ ok: true, bonus: tier.bonus, user: toSafeUser(user), transaction: tx });
+  });
+
   app.post('/api/wallet/withdraw', requireUser, (req, res) => {
     if (!store.site.withdrawalsEnabled) {
       res.status(403).json({ ok: false, error: 'Withdrawals are temporarily paused by admin.' });
@@ -1594,18 +1743,29 @@ async function startServer() {
     }
     const user = (req as Request & { authUser: StoredUser }).authUser;
     const amount = Number(req.body?.amount);
-    const method = String(req.body?.method || 'bKash').slice(0, 40);
+    const method = String(req.body?.method || 'E-Wallet').slice(0, 40);
     const account = String(req.body?.account || '').slice(0, 80);
 
     if (!Number.isFinite(amount) || amount <= 0) {
       res.status(400).json({ ok: false, error: 'Enter a valid withdrawal amount.' });
       return;
     }
+    const cards = getBankCards(user.id);
+    if (cards.length === 0) {
+      res.status(400).json({
+        ok: false,
+        error: 'উত্তোলনের আগে ব্যাংক কার্ড সেটআপ করুন।',
+      });
+      return;
+    }
+    const matchedCard =
+      cards.find((c) => account.toUpperCase().includes(c.provider)) || cards[0];
+
     const turnover = getTurnover(user.id);
     if (turnover.remaining > 0) {
       res.status(400).json({
         ok: false,
-        error: `Complete ৳${turnover.remaining.toFixed(2)} more betting turnover (2x required) before withdrawing.`,
+        error: `উত্তোলনের আগে আরও ৳${turnover.remaining.toFixed(2)} বেটিং টার্নওভার সম্পূর্ণ করুন।`,
       });
       return;
     }
@@ -1617,16 +1777,17 @@ async function startServer() {
     user.balance = Number((user.balance - amount).toFixed(2));
     user.totalWithdraw = Number((user.totalWithdraw + amount).toFixed(2));
 
+    const payoutChannel = `${matchedCard.provider} · ${matchedCard.walletNumber} (${matchedCard.holderName})`;
     const tx: StoredTransaction = {
       id: makeOrderNo('WD'),
       userId: user.id,
       type: 'Withdraw',
       method,
-      channel: account,
+      channel: payoutChannel,
       amount: Number(amount.toFixed(2)),
       status: 'Pending',
       timestamp: formatNowTs(),
-      note: `${method} withdrawal to ${account}`,
+      note: `${matchedCard.provider} withdrawal to ${matchedCard.walletNumber}`,
     };
     store.transactions.unshift(tx);
     scheduleLocalSave();

@@ -464,6 +464,38 @@ interface UserTurnoverEntry {
   completed: number;
 }
 
+interface BankCardEntry {
+  provider: 'BKASH' | 'NAGAD';
+  holderName: string;
+  walletNumber: string;
+  maskedNumber: string;
+  createdAt: string;
+}
+
+type VipClaimsMap = Record<string, number>;
+
+const VIP_TIERS: { level: number; targetBet: number; bonus: number }[] = [
+  { level: 1, targetBet: 1000, bonus: 20 },
+  { level: 2, targetBet: 50000, bonus: 60 },
+  { level: 3, targetBet: 200000, bonus: 120 },
+  { level: 4, targetBet: 500000, bonus: 580 },
+];
+const VIP_MONTHLY_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+
+function maskWalletNumberW(num: string): string {
+  const digits = num.replace(/\D/g, '');
+  if (digits.length < 7) return digits;
+  return `${digits.slice(0, 3)}****${digits.slice(-3)}`;
+}
+
+async function getBankCardsMapW(supa: SupabaseClient): Promise<Record<string, BankCardEntry[]>> {
+  return getStateKey<Record<string, BankCardEntry[]>>(supa, 'bank_cards', {});
+}
+
+async function getVipClaimsMapW(supa: SupabaseClient): Promise<Record<string, VipClaimsMap>> {
+  return getStateKey<Record<string, VipClaimsMap>>(supa, 'vip_claims', {});
+}
+
 async function getTurnoverMap(supa: SupabaseClient): Promise<Record<string, UserTurnoverEntry>> {
   return getStateKey<Record<string, UserTurnoverEntry>>(supa, 'user_turnover', {});
 }
@@ -512,12 +544,17 @@ async function bumpAdminTick(supa: SupabaseClient) {
   });
 }
 
-function toSafeUser(u: UserRow, turnover?: { required: number; completed: number; remaining: number }) {
+function toSafeUser(
+  u: UserRow,
+  turnover?: { required: number; completed: number; remaining: number },
+  bankCards?: BankCardEntry[],
+  vipClaims?: VipClaimsMap
+) {
   return {
     id: u.id,
     username: u.username,
     phone: u.phone,
-    vipLevel: Number(u.vip_level ?? 1),
+    vipLevel: Number(u.vip_level ?? 0),
     exp: Number(u.exp ?? 0),
     inviteCode: u.invite_code,
     referredBy: u.referred_by,
@@ -536,6 +573,8 @@ function toSafeUser(u: UserRow, turnover?: { required: number; completed: number
           remainingTurnover: turnover.remaining,
         }
       : {}),
+    ...(bankCards ? { bankCards } : {}),
+    ...(vipClaims ? { vipClaims } : {}),
   };
 }
 
@@ -1027,14 +1066,21 @@ export default {
       if (!auth || !supa) {
         return json({ ok: true, user: null, transactions: [], bets: [] });
       }
-      const [txRes, betRes, turnoverMap] = await Promise.all([
+      const [txRes, betRes, turnoverMap, bankCardsMap, vipClaimsMap] = await Promise.all([
         supa.from('l7_transactions').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
         supa.from('l7_bets').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
         getTurnoverMap(supa),
+        getBankCardsMapW(supa),
+        getVipClaimsMapW(supa),
       ]);
       return json({
         ok: true,
-        user: toSafeUser(auth.user, calcTurnover(turnoverMap, auth.user.id)),
+        user: toSafeUser(
+          auth.user,
+          calcTurnover(turnoverMap, auth.user.id),
+          bankCardsMap[auth.user.id] || [],
+          vipClaimsMap[auth.user.id] || {}
+        ),
         impersonatedByAdmin: Boolean(auth.session.impersonatedByAdmin),
         transactions: (txRes.data || []).map((t) => ({
           id: t.id,
@@ -1112,7 +1158,7 @@ export default {
         username: `User${id}`,
         phone,
         password_hash: await hashPassword(password),
-        vip_level: 1,
+        vip_level: 0,
         exp: 0,
         invite_code: `L7${id}${100 + safeRandomInt(900)}`,
         referred_by: inviteCodeRaw || site.defaultInviteCode || null,
@@ -1140,7 +1186,7 @@ export default {
 
       const token = await signToken(env, { sub: newUser.id, role: 'user' });
       return json(
-        { ok: true, user: toSafeUser(newUser), token },
+        { ok: true, user: toSafeUser(newUser, { required: 0, completed: 0, remaining: 0 }, [], {}), token },
         201,
         { 'Set-Cookie': buildCookieHeader('l7_user_session', token, 60 * 60 * 24 * 7, request) }
       );
@@ -1191,11 +1237,21 @@ export default {
         supa.from('l7_bets').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(100),
       ]);
 
+      const [turnoverMapL, bankCardsMapL, vipClaimsMapL] = await Promise.all([
+        getTurnoverMap(supa),
+        getBankCardsMapW(supa),
+        getVipClaimsMapW(supa),
+      ]);
       const token = await signToken(env, { sub: user.id, role: 'user' });
       return json(
         {
           ok: true,
-          user: toSafeUser({ ...(user as UserRow), last_login_at: nowIso }),
+          user: toSafeUser(
+            { ...(user as UserRow), last_login_at: nowIso },
+            calcTurnover(turnoverMapL, user.id),
+            bankCardsMapL[user.id] || [],
+            vipClaimsMapL[user.id] || {}
+          ),
           token,
           transactions: (txRes.data || []).map((t) => ({
             id: t.id,
@@ -1288,21 +1344,144 @@ export default {
         });
       }
 
+      if (pathname === '/api/wallet/bank-card' && request.method === 'POST') {
+        const provider = String(body.provider || '').trim().toUpperCase();
+        const holderName = String(body.holderName || '').trim().slice(0, 60);
+        const walletNumber = String(body.walletNumber || '').replace(/\s+/g, '');
+        const password = String(body.password || '');
+
+        if (provider !== 'BKASH' && provider !== 'NAGAD') {
+          return json({ ok: false, error: 'Select BKASH or NAGAD.' }, 400);
+        }
+        if (holderName.length < 2) {
+          return json({ ok: false, error: 'সঠিক নাম লিখুন।' }, 400);
+        }
+        if (!/^01[3-9]\d{8}$/.test(walletNumber)) {
+          return json({ ok: false, error: `সঠিক ১১ সংখ্যার ${provider} নাম্বার দিন।` }, 400);
+        }
+        const passOk = password ? await verifyPassword(password, user.password_hash) : false;
+        if (!passOk) {
+          return json({ ok: false, error: 'পাসওয়ার্ড সঠিক নয়।' }, 400);
+        }
+
+        const [cardsMap, turnoverMap, vipMap] = await Promise.all([
+          getBankCardsMapW(supa),
+          getTurnoverMap(supa),
+          getVipClaimsMapW(supa),
+        ]);
+        const existing = Array.isArray(cardsMap[user.id]) ? cardsMap[user.id] : [];
+        if (existing.length >= 2) {
+          return json({ ok: false, error: 'সর্বোচ্চ ২টি ব্যাংক কার্ড সেটআপ সম্পন্ন হয়েছে। আর পরিবর্তন করা যাবে না।' }, 400);
+        }
+        if (existing.some((c) => c.provider === provider)) {
+          return json({ ok: false, error: `${provider} ব্যাংক কার্ড আগেই সেটআপ করা হয়েছে এবং পরিবর্তনযোগ্য নয়।` }, 400);
+        }
+
+        const entry: BankCardEntry = {
+          provider: provider as 'BKASH' | 'NAGAD',
+          holderName,
+          walletNumber,
+          maskedNumber: maskWalletNumberW(walletNumber),
+          createdAt: new Date().toISOString(),
+        };
+        cardsMap[user.id] = [...existing, entry];
+        await setStateKey(supa, 'bank_cards', cardsMap);
+
+        return json({
+          ok: true,
+          bankCards: cardsMap[user.id],
+          user: toSafeUser(user, calcTurnover(turnoverMap, user.id), cardsMap[user.id], vipMap[user.id] || {}),
+        });
+      }
+
+      if (pathname === '/api/vip/claim' && request.method === 'POST') {
+        const level = Math.floor(Number(body.level));
+        const tier = VIP_TIERS.find((t) => t.level === level);
+        if (!tier) return json({ ok: false, error: 'Invalid VIP level.' }, 400);
+
+        const [turnoverMap, vipMap, cardsMap] = await Promise.all([
+          getTurnoverMap(supa),
+          getVipClaimsMapW(supa),
+          getBankCardsMapW(supa),
+        ]);
+        const t = calcTurnover(turnoverMap, user.id);
+        if (t.completed < tier.targetBet) {
+          return json(
+            { ok: false, error: `VIP${level} আনলক করতে মোট ৳${tier.targetBet.toLocaleString()} বেটিং সম্পূর্ণ করুন।` },
+            400
+          );
+        }
+        const userClaims = vipMap[user.id] || {};
+        const lastClaim = Number(userClaims[String(level)] || 0);
+        if (lastClaim > 0 && Date.now() - lastClaim < VIP_MONTHLY_COOLDOWN_MS) {
+          const daysLeft = Math.ceil((lastClaim + VIP_MONTHLY_COOLDOWN_MS - Date.now()) / (24 * 60 * 60 * 1000));
+          return json(
+            { ok: false, error: `VIP${level} বোনাস আবার কালেক্ট করতে ${daysLeft} দিন বাকি আছে।` },
+            400
+          );
+        }
+
+        const { data: freshUser } = await supa.from('l7_users').select('*').eq('id', user.id).maybeSingle();
+        if (!freshUser) return json({ ok: false, error: 'Account not found.' }, 404);
+
+        userClaims[String(level)] = Date.now();
+        vipMap[user.id] = userClaims;
+        await setStateKey(supa, 'vip_claims', vipMap);
+
+        const nextBalance = Number((Number(freshUser.balance) + tier.bonus).toFixed(2));
+        const nextVip = Math.max(Number(freshUser.vip_level || 0), level);
+        await supa.from('l7_users').update({ balance: nextBalance, vip_level: nextVip }).eq('id', user.id);
+
+        const txId = makeOrderNo('VIP');
+        const note = `VIP${level} monthly bonus collected (next in 30 days)`;
+        await supa.from('l7_transactions').insert({
+          id: txId,
+          user_id: user.id,
+          type: 'Bonus',
+          method: `VIP${level} Reward`,
+          amount: tier.bonus,
+          status: 'Completed',
+          note,
+        });
+        await bumpAdminTick(supa);
+
+        return json({
+          ok: true,
+          bonus: tier.bonus,
+          user: toSafeUser(
+            { ...freshUser, balance: nextBalance, vip_level: nextVip },
+            t,
+            cardsMap[user.id] || [],
+            userClaims
+          ),
+        });
+      }
+
       if (pathname === '/api/wallet/withdraw' && request.method === 'POST') {
         if (!site.withdrawalsEnabled) return json({ ok: false, error: 'Withdrawals are paused by admin.' }, 403);
         const amount = Number(body.amount);
-        const method = String(body.method || 'bKash').slice(0, 40);
+        const method = String(body.method || 'E-Wallet').slice(0, 40);
         const account = String(body.account || '').slice(0, 80);
         if (!Number.isFinite(amount) || amount <= 0) {
           return json({ ok: false, error: 'Enter a valid withdrawal amount.' }, 400);
         }
-        const turnoverMap = await getTurnoverMap(supa);
+        const [turnoverMap, cardsMap, vipMap] = await Promise.all([
+          getTurnoverMap(supa),
+          getBankCardsMapW(supa),
+          getVipClaimsMapW(supa),
+        ]);
+        const cards = Array.isArray(cardsMap[user.id]) ? cardsMap[user.id] : [];
+        if (cards.length === 0) {
+          return json({ ok: false, error: 'উত্তোলনের আগে ব্যাংক কার্ড সেটআপ করুন।' }, 400);
+        }
+        const matchedCard = cards.find((c) => account.toUpperCase().includes(c.provider)) || cards[0];
+
         const t = calcTurnover(turnoverMap, user.id);
         if (t.remaining > 0) {
           return json(
             {
               ok: false,
-              error: `Complete ৳${t.remaining.toFixed(2)} more betting turnover (2x required) before withdrawing.`,
+              error: `উত্তোলনের আগে আরও ৳${t.remaining.toFixed(2)} বেটিং টার্নওভার সম্পূর্ণ করুন।`,
             },
             400
           );
@@ -1318,21 +1497,27 @@ export default {
           .update({ balance: nextBalance, total_withdraw: nextWithdraw })
           .eq('id', user.id);
 
+        const payoutChannel = `${matchedCard.provider} · ${matchedCard.walletNumber} (${matchedCard.holderName})`;
         await supa.from('l7_transactions').insert({
           id: makeOrderNo('WD'),
           user_id: user.id,
           type: 'Withdraw',
           method,
-          channel: account,
+          channel: payoutChannel,
           amount,
           status: 'Pending',
-          note: `${method} withdrawal to ${account}`,
+          note: `${matchedCard.provider} withdrawal to ${matchedCard.walletNumber}`,
         });
         await bumpAdminTick(supa);
 
         return json({
           ok: true,
-          user: toSafeUser({ ...user, balance: nextBalance, total_withdraw: nextWithdraw }, t),
+          user: toSafeUser(
+            { ...user, balance: nextBalance, total_withdraw: nextWithdraw },
+            t,
+            cards,
+            vipMap[user.id] || {}
+          ),
         });
       }
 
