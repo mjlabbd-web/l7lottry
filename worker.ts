@@ -1014,11 +1014,19 @@ export default {
         const amount = Number(body.amount);
         const method = String(body.method || 'Game').slice(0, 50);
         const note = String(body.note || '').slice(0, 140);
-        if (!['bet', 'win', 'refund'].includes(kind) || !Number.isFinite(amount) || amount <= 0) {
+        if (!['bet', 'win', 'refund'].includes(kind) || !Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
           return json({ ok: false, error: 'Invalid payload.' }, 400);
         }
-        let nextBalance = Number(user.balance);
-        let nextExp = Number(user.exp);
+        const { data: freshUser, error: fetchErr } = await supa
+          .from('l7_users')
+          .select('*')
+          .eq('id', user.id)
+          .maybeSingle();
+        if (fetchErr || !freshUser) {
+          return json({ ok: false, error: 'Account sync failed.' }, 500);
+        }
+        let nextBalance = Number(freshUser.balance);
+        let nextExp = Number(freshUser.exp);
         if (kind === 'bet') {
           if (amount > nextBalance) return json({ ok: false, error: 'Insufficient balance.' }, 400);
           nextBalance = Number((nextBalance - amount).toFixed(2));
@@ -1026,17 +1034,31 @@ export default {
         } else {
           nextBalance = Number((nextBalance + amount).toFixed(2));
         }
-        await supa.from('l7_users').update({ balance: nextBalance, exp: nextExp }).eq('id', user.id);
-        await supa.from('l7_transactions').insert({
+        const { error: updErr } = await supa
+          .from('l7_users')
+          .update({ balance: nextBalance, exp: nextExp })
+          .eq('id', user.id);
+        if (updErr) {
+          return json({ ok: false, error: 'Failed to update Supabase balance.' }, 500);
+        }
+        const { error: txErr } = await supa.from('l7_transactions').insert({
           id: makeOrderNo(kind === 'bet' ? 'GMB' : kind === 'win' ? 'GMW' : 'GMR'),
           user_id: user.id,
           type: kind === 'bet' ? 'Game Play' : kind === 'win' ? 'Game Win' : 'Bonus',
           method,
-          amount,
+          amount: Number(amount.toFixed(2)),
           status: 'Completed',
           note,
         });
-        return json({ ok: true, user: toSafeUser({ ...user, balance: nextBalance, exp: nextExp }) });
+        if (txErr) {
+          return json({ ok: false, error: 'Failed to record Supabase transaction.' }, 500);
+        }
+        await supa.from('l7_platform_state').upsert({
+          key: 'admin_tick',
+          value: { at: Date.now() },
+          updated_at: new Date().toISOString(),
+        });
+        return json({ ok: true, user: toSafeUser({ ...freshUser, balance: nextBalance, exp: nextExp }) });
       }
     }
 

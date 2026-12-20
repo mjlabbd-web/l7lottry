@@ -1419,6 +1419,7 @@ async function startServer() {
     scheduleLocalSave();
     void syncUserToSupabase(user);
     void syncTxToSupabase(tx);
+    void syncPlatformKeyToSupabase('admin_tick', { at: Date.now() });
 
     broadcastUserUpdate(user);
     broadcastAdminRefresh();

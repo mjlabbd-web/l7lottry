@@ -224,6 +224,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const crashForcedTargetRef = React.useRef<number | null>(null);
   const crashHardModeRef = React.useRef<boolean>(true);
   const siteSettingsRef = React.useRef<SiteSettings>(siteSettings);
+  const slotSyncQueueRef = React.useRef<Promise<void>>(Promise.resolve());
+  const pendingSlotSyncCountRef = React.useRef<number>(0);
 
   useEffect(() => {
     balanceRef.current = balance;
@@ -292,9 +294,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         bets?: DemoBet[];
       }>('/api/auth/me', { authScope: 'user' });
       if (res.ok && res.user) {
-        applyServerUserSnapshot(res.user);
+        if (pendingSlotSyncCountRef.current === 0) {
+          applyServerUserSnapshot(res.user);
+          if (Array.isArray(res.transactions)) setTransactions(res.transactions);
+        }
         setImpersonatedByAdmin(Boolean(res.impersonatedByAdmin));
-        if (Array.isArray(res.transactions)) setTransactions(res.transactions);
         if (Array.isArray(res.bets)) {
           setBets(res.bets);
           betsRef.current = res.bets;
@@ -395,7 +399,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             .channel('l7-public-realtime')
             .on(
               'postgres_changes',
-              { event: '*', schema: 'public', table: 'l7_platform_state' },
+              { event: '*', schema: 'public', table: 'l7_platform_state', filter: 'key=eq.site_settings' },
               async () => {
                 const fresh = await apiRequest<PublicSitePayload>('/api/site', { authScope: 'none' });
                 if (fresh.ok) applyPublicPayload(fresh);
@@ -774,81 +778,109 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   }, []);
 
-  const placeSlotBet = useCallback((amount: number, gameName: string, detail: string) => {
-    if (!siteSettingsRef.current.superAceEnabled) {
-      return { ok: false, error: 'L7 Super Ace is temporarily paused by admin.' };
-    }
-    if (userRef.current?.isBanned) {
-      return { ok: false, error: 'Your account is banned.' };
-    }
-    if (!hasDepositedRef.current) {
-      return {
-        ok: false,
-        needsDeposit: true,
-        error: 'Please make a deposit first before playing.',
-      };
-    }
-    if (amount <= 0 || Number.isNaN(amount)) {
-      return { ok: false, error: 'Invalid bet amount.' };
-    }
-    if (amount > balanceRef.current) {
-      return {
-        ok: false,
-        needsDeposit: true,
-        error: 'Insufficient balance. Deposit funds first.',
-      };
-    }
-    const nextBal = Number((balanceRef.current - amount).toFixed(2));
-    balanceRef.current = nextBal;
-    setBalance(nextBal);
-    if (userRef.current) {
-      const nextUser = { ...userRef.current, exp: userRef.current.exp + Math.max(1, Math.round(amount * 10)) };
-      userRef.current = nextUser;
-      setUser(nextUser);
-      updateDemoUserProfile(nextUser);
-    }
-    setTransactions((prev) => [
-      {
-        id: `SLT-${Math.floor(100000 + Math.random() * 899999)}`,
-        type: TransactionType.BET,
-        method: gameName,
-        amount: Number(amount.toFixed(2)),
-        status: TransactionStatus.COMPLETED,
-        timestamp: formatTxTimestamp(),
-        note: detail,
-      },
-      ...prev,
-    ]);
-    void apiRequest('/api/bets/sync-tx', {
-      method: 'POST',
-      body: JSON.stringify({ kind: 'bet', amount, method: gameName, note: detail }),
-    });
-    return { ok: true };
-  }, []);
+  const enqueueSlotSync = useCallback(
+    (payload: { kind: 'bet' | 'win'; amount: number; method: string; note: string }) => {
+      pendingSlotSyncCountRef.current += 1;
+      slotSyncQueueRef.current = slotSyncQueueRef.current
+        .then(async () => {
+          const res = await apiRequest<{ user?: DemoUser }>('/api/bets/sync-tx', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          if (pendingSlotSyncCountRef.current === 1 && res.ok && res.user) {
+            applyServerUserSnapshot(res.user);
+          } else if (!res.ok && pendingSlotSyncCountRef.current === 1) {
+            void refreshSessionUser();
+          }
+        })
+        .catch(() => {
+          if (pendingSlotSyncCountRef.current === 1) {
+            void refreshSessionUser();
+          }
+        })
+        .finally(() => {
+          pendingSlotSyncCountRef.current = Math.max(0, pendingSlotSyncCountRef.current - 1);
+        });
+    },
+    [applyServerUserSnapshot, refreshSessionUser]
+  );
 
-  const settleSlotWin = useCallback((payout: number, gameName: string, detail: string) => {
-    if (payout <= 0 || Number.isNaN(payout)) return;
-    const rounded = Number(payout.toFixed(2));
-    const nextBal = Number((balanceRef.current + rounded).toFixed(2));
-    balanceRef.current = nextBal;
-    setBalance(nextBal);
-    setTransactions((prev) => [
-      {
-        id: `SLW-${Math.floor(100000 + Math.random() * 899999)}`,
-        type: TransactionType.WIN,
-        method: gameName,
-        amount: rounded,
-        status: TransactionStatus.COMPLETED,
-        timestamp: formatTxTimestamp(),
-        note: detail,
-      },
-      ...prev,
-    ]);
-    void apiRequest('/api/bets/sync-tx', {
-      method: 'POST',
-      body: JSON.stringify({ kind: 'win', amount: rounded, method: gameName, note: detail }),
-    });
-  }, []);
+  const placeSlotBet = useCallback(
+    (amount: number, gameName: string, detail: string) => {
+      if (!siteSettingsRef.current.superAceEnabled) {
+        return { ok: false, error: 'L7 Super Ace is temporarily paused by admin.' };
+      }
+      if (userRef.current?.isBanned) {
+        return { ok: false, error: 'Your account is banned.' };
+      }
+      if (!hasDepositedRef.current) {
+        return {
+          ok: false,
+          needsDeposit: true,
+          error: 'Please make a deposit first before playing.',
+        };
+      }
+      if (amount <= 0 || Number.isNaN(amount)) {
+        return { ok: false, error: 'Invalid bet amount.' };
+      }
+      if (amount > balanceRef.current) {
+        return {
+          ok: false,
+          needsDeposit: true,
+          error: 'Insufficient balance. Deposit funds first.',
+        };
+      }
+      const rounded = Number(amount.toFixed(2));
+      const nextBal = Number((balanceRef.current - rounded).toFixed(2));
+      balanceRef.current = nextBal;
+      setBalance(nextBal);
+      if (userRef.current) {
+        const nextUser = { ...userRef.current, exp: userRef.current.exp + Math.max(1, Math.round(rounded * 10)) };
+        userRef.current = nextUser;
+        setUser(nextUser);
+        updateDemoUserProfile(nextUser);
+      }
+      setTransactions((prev) => [
+        {
+          id: `SLT-${Math.floor(100000 + Math.random() * 899999)}`,
+          type: TransactionType.BET,
+          method: gameName,
+          amount: rounded,
+          status: TransactionStatus.COMPLETED,
+          timestamp: formatTxTimestamp(),
+          note: detail,
+        },
+        ...prev,
+      ]);
+      enqueueSlotSync({ kind: 'bet', amount: rounded, method: gameName, note: detail });
+      return { ok: true };
+    },
+    [enqueueSlotSync]
+  );
+
+  const settleSlotWin = useCallback(
+    (payout: number, gameName: string, detail: string) => {
+      if (payout <= 0 || Number.isNaN(payout)) return;
+      const rounded = Number(payout.toFixed(2));
+      const nextBal = Number((balanceRef.current + rounded).toFixed(2));
+      balanceRef.current = nextBal;
+      setBalance(nextBal);
+      setTransactions((prev) => [
+        {
+          id: `SLW-${Math.floor(100000 + Math.random() * 899999)}`,
+          type: TransactionType.WIN,
+          method: gameName,
+          amount: rounded,
+          status: TransactionStatus.COMPLETED,
+          timestamp: formatTxTimestamp(),
+          note: detail,
+        },
+        ...prev,
+      ]);
+      enqueueSlotSync({ kind: 'win', amount: rounded, method: gameName, note: detail });
+    },
+    [enqueueSlotSync]
+  );
 
   // --- Global Persistent L7 Crash Engine ---
   const [crashRoundNumber, setCrashRoundNumber] = useState<number>(1043);

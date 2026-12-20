@@ -29,8 +29,10 @@ import {
   createInitialPacingState,
   createShowcaseBoard,
   evaluateSuperAceWays,
+  loadSuperAcePacing,
   pickRandomSymbol,
   planNextSuperAceSpin,
+  saveSuperAcePacing,
 } from '../services/superAceService';
 
 interface SpinRecord {
@@ -52,6 +54,7 @@ function makeL7TxId(): string {
 export const SuperAcePage: React.FC = () => {
   const navigate = useNavigate();
   const {
+    user,
     balance,
     hasDeposited,
     placeSlotBet,
@@ -103,7 +106,14 @@ export const SuperAcePage: React.FC = () => {
   const freeSpinsRef = useRef(freeSpinsLeft);
   const betRef = useRef(bet);
   const balanceRef = useRef(balance);
+  const userIdRef = useRef<string | null>(user?.id ?? null);
   const pacingRef = useRef<SuperAcePacingState>(createInitialPacingState());
+
+  useEffect(() => {
+    const uid = user?.id ?? null;
+    userIdRef.current = uid;
+    pacingRef.current = loadSuperAcePacing(uid);
+  }, [user?.id]);
 
   useEffect(() => {
     soundRef.current = soundEnabled;
@@ -233,6 +243,7 @@ export const SuperAcePage: React.FC = () => {
         isUsingFreeSpin,
       });
       pacingRef.current = planned.nextPacing;
+      saveSuperAcePacing(userIdRef.current, planned.nextPacing);
       const workingBoard = planned.board;
 
       // Start all 5 vertical reels scrolling smoothly downward

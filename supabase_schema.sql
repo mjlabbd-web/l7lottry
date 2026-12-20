@@ -81,7 +81,7 @@ alter table public.l7_wingo_results enable row level security;
 -- Public read access ONLY for safe non-sensitive broadcast keys & draw results
 drop policy if exists "l7_public_site_read" on public.l7_platform_state;
 create policy "l7_public_site_read" on public.l7_platform_state
-  for select using (key in ('site_settings'));
+  for select using (key in ('site_settings', 'admin_tick'));
 
 drop policy if exists "l7_public_results_read" on public.l7_wingo_results;
 create policy "l7_public_results_read" on public.l7_wingo_results

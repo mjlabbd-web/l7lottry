@@ -517,9 +517,9 @@ function generateTargetedWinBoard(
     });
   }
 
-  // Verify final win obeys hard cap strictly
+  // Verify final win obeys hard cap strictly (never exceed bet-sized cap)
   const verified = evaluateSuperAceWays(cleaned, betAmount);
-  if (verified.totalBaseWin <= 0 || verified.totalBaseWin > hardCapWin * 1.05) {
+  if (verified.totalBaseWin <= 0 || verified.totalBaseWin > hardCapWin) {
     return generateNearMissLossBoard(betAmount);
   }
   return cleaned;
@@ -546,13 +546,51 @@ export function cascadeSuperAceBoardControlled(
   return next;
 }
 
+const PACING_STORAGE_PREFIX = 'l7_sa_pacing_v2_';
+
+export function loadSuperAcePacing(userId?: string | null): SuperAcePacingState {
+  try {
+    const key = `${PACING_STORAGE_PREFIX}${userId || 'guest'}`;
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return createInitialPacingState();
+    const parsed = JSON.parse(raw) as Partial<SuperAcePacingState>;
+    if (typeof parsed.cycleIndex !== 'number' || typeof parsed.totalSpins !== 'number') {
+      return createInitialPacingState();
+    }
+    return {
+      totalSpins: Math.max(0, Math.floor(parsed.totalSpins)),
+      cycleIndex: ((Math.floor(parsed.cycleIndex) % 10) + 10) % 10,
+      completedCycles: Math.max(0, Math.floor(Number(parsed.completedCycles || 0))),
+      anchorBalance:
+        typeof parsed.anchorBalance === 'number' && Number.isFinite(parsed.anchorBalance)
+          ? parsed.anchorBalance
+          : null,
+      peakAllowedOverAnchor: 0,
+      freeBonusBudget: Math.max(0, Number(parsed.freeBonusBudget || 0)),
+    };
+  } catch {
+    return createInitialPacingState();
+  }
+}
+
+export function saveSuperAcePacing(userId: string | null | undefined, state: SuperAcePacingState): void {
+  try {
+    const key = `${PACING_STORAGE_PREFIX}${userId || 'guest'}`;
+    window.localStorage.setItem(key, JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 /**
- * Implements the exact requested tough 10-spin JILI Super Ace pacing:
- *  - Spins 1–2: slight balance bump above starting anchor (teaser wins)
- *  - Spins 3–5: 3 empty/loss spins (faka)
- *  - Spin 6: recovery win back near previous baseline (no runaway profit)
- *  - Spins 7–9: 3 loss spins
- *  - Spin 10: recovery win near tightened baseline, then drains slightly each cycle
+ * Hard JILI-Style Bet-Sized Win & Slow-Drain Pacing Engine:
+ *  - Every winning spin pays right around the bet amount (~0.80x–1.15x bet).
+ *  - No big win spikes, no instant balance wipeouts.
+ *  - Interleaved wins & losses gradually bring balance downward over time:
+ *      Cycle of 10: W(1.05–1.15x), L, W(0.90–1.05x), L, W(0.85–1.00x),
+ *                   L, W(0.95–1.10x), L, W(0.80–0.98x), W(0.85–1.05x)
+ *      -> 6 bet-sized wins (~5.8x–6.1x total) + 4 losses = gradual ~3.9x–4.2x bet drain per 10 spins.
+ *  - Strict anti-profit ceiling prevents balance from climbing meaningfully above session anchor.
  */
 export function planNextSuperAceSpin(params: {
   pacing: SuperAcePacingState;
@@ -565,24 +603,25 @@ export function planNextSuperAceSpin(params: {
   const cost = isBuyBonus ? Number((bet * 50).toFixed(2)) : isUsingFreeSpin ? 0 : bet;
   const balanceAfterDebit = Math.max(0, Number((balanceBeforeSpin - cost).toFixed(2)));
 
-  // Establish session anchor balance on first spin
-  const anchor = pacing.anchorBalance !== null ? pacing.anchorBalance : balanceBeforeSpin;
+  // Establish or re-anchor upward only if player deposited a significantly higher balance
+  const anchor =
+    pacing.anchorBalance === null || balanceBeforeSpin > pacing.anchorBalance + bet * 2.5
+      ? balanceBeforeSpin
+      : pacing.anchorBalance;
   const nextState: SuperAcePacingState = {
     ...pacing,
     anchorBalance: anchor,
+    peakAllowedOverAnchor: Number((bet * 0.15).toFixed(2)),
   };
 
-  // --- Buy Bonus activation spin (50x cost) ---
+  // --- Buy Bonus activation spin (50x cost, strictly hard — no profit spike) ---
   if (isBuyBonus) {
-    // Hard house edge: 10 free games pay ~16x–36x bet total on a 50x buy cost (rarely near break-even)
-    const totalFreeBudget = Number(
-      (bet * (16 + Math.random() * 19 + (Math.random() < 0.08 ? 10 : 0))).toFixed(2)
-    );
+    // 10 free games pay ~10x–17x bet total on a 50x buy cost (smooth, low individual hits)
+    const totalFreeBudget = Number((bet * (10 + Math.random() * 7)).toFixed(2));
     nextState.freeBonusBudget = totalFreeBudget;
     nextState.totalSpins += 1;
 
     const triggerBoard = generateSpinBoard(true);
-    // Avoid massive extra base hit on the trigger spin itself
     const cleanedTrigger = breakAllWinsOnBoard(triggerBoard, bet);
     return {
       board: cleanedTrigger,
@@ -593,11 +632,11 @@ export function planNextSuperAceSpin(params: {
     };
   }
 
-  // --- Free Spin inside Bonus Round ---
+  // --- Free Spin inside Bonus Round (bet-sized controlled hits only) ---
   if (isUsingFreeSpin) {
     nextState.totalSpins += 1;
     const budget = Math.max(0, nextState.freeBonusBudget);
-    const shouldWin = budget >= bet * 0.6 && Math.random() < 0.42;
+    const shouldWin = budget >= bet * 0.8 && Math.random() < 0.55;
     if (!shouldWin) {
       return {
         board: generateNearMissLossBoard(bet),
@@ -607,8 +646,9 @@ export function planNextSuperAceSpin(params: {
         nextPacing: nextState,
       };
     }
-    const targetWin = Math.min(budget, Number((bet * (0.8 + Math.random() * 3.4)).toFixed(2)));
-    const hardCapWin = Math.min(budget, Number((targetWin * 1.15).toFixed(2)));
+    const desired = Number((bet * (0.85 + Math.random() * 0.45)).toFixed(2));
+    const hardCapWin = Math.min(budget, Number((bet * 1.35).toFixed(2)));
+    const targetWin = Math.min(desired, hardCapWin);
     nextState.freeBonusBudget = Math.max(0, Number((budget - targetWin).toFixed(2)));
     return {
       board: generateTargetedWinBoard(bet, targetWin, hardCapWin),
@@ -619,10 +659,11 @@ export function planNextSuperAceSpin(params: {
     };
   }
 
-  // --- Regular Paid Spin: 10-Spin Hard Grind Cycle ---
+  // --- Regular Paid Spin: 10-Spin Hard Bet-Sized Slow Grind ---
   const stepInCycle = nextState.cycleIndex; // 0..9
-  const cycleDrain = Number((nextState.completedCycles * bet * 1.15).toFixed(2));
-  const baseline = Math.max(bet, Number((anchor - cycleDrain).toFixed(2)));
+  const isFirstCycle = nextState.completedCycles === 0;
+  // Strictly forbid climbing meaningfully above anchor (tiny +0.15x teaser only on very first spin)
+  const ceilingBalance = isFirstCycle && stepInCycle === 0 ? anchor + bet * 0.15 : anchor;
 
   nextState.totalSpins += 1;
   nextState.cycleIndex = (stepInCycle + 1) % 10;
@@ -630,63 +671,49 @@ export function planNextSuperAceSpin(params: {
     nextState.completedCycles += 1;
   }
 
-  // Spin 1 (index 0): small teaser win so balance rises slightly right away
+  // Loss slots: Spins 2, 4, 6, 8 (indices 1, 3, 5, 7) -> never back-to-back wipeout!
+  if (stepInCycle === 1 || stepInCycle === 3 || stepInCycle === 5 || stepInCycle === 7) {
+    return {
+      board: generateNearMissLossBoard(bet),
+      targetWin: 0,
+      hardCapWin: 0,
+      allowFreeTrigger: false,
+      nextPacing: nextState,
+    };
+  }
+
+  // Win slots: Spins 1, 3, 5, 7, 9, 10 -> strictly bet-sized (~0.80x to 1.15x bet)
+  let minMult = 0.85;
+  let maxMult = 1.05;
   if (stepInCycle === 0) {
-    const teaseGain = bet * (0.3 + Math.random() * 0.35);
-    const targetWin = Number((bet + teaseGain).toFixed(2));
-    const hardCapWin = Number((bet + bet * 0.75).toFixed(2));
-    return {
-      board: generateTargetedWinBoard(bet, targetWin, hardCapWin),
-      targetWin,
-      hardCapWin,
-      allowFreeTrigger: false,
-      nextPacing: nextState,
-    };
+    minMult = isFirstCycle ? 1.0 : 0.85;
+    maxMult = isFirstCycle ? 1.15 : 1.02;
+  } else if (stepInCycle === 2) {
+    minMult = 0.9;
+    maxMult = 1.05;
+  } else if (stepInCycle === 4) {
+    minMult = 0.85;
+    maxMult = 1.0;
+  } else if (stepInCycle === 6) {
+    minMult = 0.92;
+    maxMult = 1.08;
+  } else if (stepInCycle === 8) {
+    minMult = 0.8;
+    maxMult = 0.98;
+  } else {
+    // stepInCycle === 9 (10th spin)
+    minMult = 0.85;
+    maxMult = 1.02;
   }
 
-  // Spin 2 (index 1): second modest win -> balance slightly above initial anchor!
-  if (stepInCycle === 1) {
-    const targetBalance = baseline + bet * (0.6 + Math.random() * 0.55);
-    const neededWin = Math.max(bet * 0.85, Number((targetBalance - balanceAfterDebit).toFixed(2)));
-    const hardCapWin = Number(Math.min(bet * 2.1, neededWin * 1.12).toFixed(2));
-    return {
-      board: generateTargetedWinBoard(bet, Math.min(neededWin, hardCapWin), hardCapWin),
-      targetWin: Math.min(neededWin, hardCapWin),
-      hardCapWin,
-      allowFreeTrigger: false,
-      nextPacing: nextState,
-    };
-  }
+  const rawTarget = Number((bet * (minMult + Math.random() * (maxMult - minMult))).toFixed(2));
+  const rawHardCap = Number((bet * Math.min(1.15, maxMult + 0.04)).toFixed(2));
 
-  // Spins 3, 4, 5 (indices 2, 3, 4): 3 empty/dead spins (faka jabe)
-  if (stepInCycle >= 2 && stepInCycle <= 4) {
-    return {
-      board: generateNearMissLossBoard(bet),
-      targetWin: 0,
-      hardCapWin: 0,
-      allowFreeTrigger: false,
-      nextPacing: nextState,
-    };
-  }
+  // Enforce anti-profit ceiling against session anchor balance
+  const maxAllowedToStayBelowCeiling = Math.max(0, Number((ceilingBalance - balanceAfterDebit).toFixed(2)));
+  const hardCapWin = Number(Math.min(rawHardCap, maxAllowedToStayBelowCeiling).toFixed(2));
 
-  // Spin 6 (index 5): recovery win back near prior baseline (no profit!)
-  if (stepInCycle === 5) {
-    const targetBalance = Math.max(balanceAfterDebit + bet * 0.5, baseline - bet * (0.15 + Math.random() * 0.35));
-    const neededWin = Number(Math.max(bet * 1.2, targetBalance - balanceAfterDebit).toFixed(2));
-    // Strictly prevent rising noticeably above baseline
-    const hardCapWin = Number(Math.max(bet * 1.2, baseline - balanceAfterDebit + bet * 0.1).toFixed(2));
-    const clampedTarget = Math.min(neededWin, hardCapWin);
-    return {
-      board: generateTargetedWinBoard(bet, clampedTarget, hardCapWin),
-      targetWin: clampedTarget,
-      hardCapWin,
-      allowFreeTrigger: false,
-      nextPacing: nextState,
-    };
-  }
-
-  // Spins 7, 8, 9 (indices 6, 7, 8): 3 loss spins
-  if (stepInCycle >= 6 && stepInCycle <= 8) {
+  if (hardCapWin < bet * 0.45) {
     return {
       board: generateNearMissLossBoard(bet),
       targetWin: 0,
@@ -696,18 +723,14 @@ export function planNextSuperAceSpin(params: {
     };
   }
 
-  // Spin 10 (index 9): 4th spin recovery win near tightened baseline (gradual house drain)
-  const nextTightBaseline = Math.max(bet, Number((baseline - bet * (0.85 + Math.random() * 0.65)).toFixed(2)));
-  const neededWin = Number(Math.max(bet * 1.1, nextTightBaseline - balanceAfterDebit).toFixed(2));
-  const hardCapWin = Number(Math.max(bet * 1.1, baseline - balanceAfterDebit - bet * 0.35).toFixed(2));
-  const safeTarget = Math.min(neededWin, Math.max(bet * 0.9, hardCapWin));
-
+  const targetWin = Number(Math.min(rawTarget, hardCapWin).toFixed(2));
   return {
-    board: generateTargetedWinBoard(bet, safeTarget, Math.max(safeTarget, hardCapWin)),
-    targetWin: safeTarget,
-    hardCapWin: Math.max(safeTarget, hardCapWin),
+    board: generateTargetedWinBoard(bet, targetWin, hardCapWin),
+    targetWin,
+    hardCapWin,
     allowFreeTrigger: false,
     nextPacing: nextState,
   };
 }
+
 

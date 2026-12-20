@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createClient } from '@supabase/supabase-js';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowDown,
@@ -154,23 +155,72 @@ export const AdminPage: React.FC = () => {
     return () => window.clearInterval(id);
   }, []);
 
-  // Real-time SSE listener + lightweight live polling (ensures instant updates on both Node & Cloudflare Workers)
+  // Real-time SSE + Supabase Realtime + live polling (instant updates on both Node & Cloudflare Workers)
   useEffect(() => {
     if (!authenticated) return;
-    const es = new EventSource('/api/stream');
-    es.addEventListener('admin_refresh', () => {
-      void fetchOverview();
-    });
-    es.addEventListener('user_updated', () => {
-      void fetchOverview();
-    });
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/stream');
+      es.addEventListener('admin_refresh', () => {
+        void fetchOverview();
+      });
+      es.addEventListener('user_updated', () => {
+        void fetchOverview();
+      });
+    } catch {
+      // ignore SSE setup errors on serverless hosts
+    }
+
+    let active = true;
+    let supaCleanup: (() => void) | null = null;
+    (async () => {
+      try {
+        const cfg = await apiRequest<{
+          supabaseUrl: string;
+          supabaseAnonKey: string;
+        }>('/api/config/public', { authScope: 'none' });
+        if (!active) return;
+        if (cfg.supabaseUrl && cfg.supabaseAnonKey) {
+          const supa = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+          const ch = supa
+            .channel('l7-admin-realtime')
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'l7_platform_state' },
+              () => {
+                void fetchOverview();
+              }
+            )
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'l7_wingo_results' },
+              () => {
+                void fetchOverview();
+              }
+            )
+            .subscribe();
+          if (!active) {
+            supa.removeChannel(ch);
+            return;
+          }
+          supaCleanup = () => {
+            supa.removeChannel(ch);
+          };
+        }
+      } catch {
+        // ignore if Supabase realtime unavailable
+      }
+    })();
+
     const poll = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void fetchOverview();
       }
-    }, 5000);
+    }, 3000);
     return () => {
-      es.close();
+      active = false;
+      if (es) es.close();
+      if (supaCleanup) supaCleanup();
       window.clearInterval(poll);
     };
   }, [authenticated, fetchOverview]);
