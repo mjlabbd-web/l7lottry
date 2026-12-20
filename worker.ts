@@ -100,11 +100,21 @@ interface SessionPayload {
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 
-// Ephemeral fallback secret per isolate if SESSION_SECRET env var isn't set
+// Deterministic secret across ALL Cloudflare isolates when SESSION_SECRET isn't explicitly set
 let ephemeralSecret: string | null = null;
-function getSessionSecret(env: WorkerEnv): string {
+const derivedSecretCache = new Map<string, string>();
+async function getSessionSecret(env: WorkerEnv): Promise<string> {
   const configured = (env.SESSION_SECRET || '').trim();
   if (configured) return configured;
+  const seed = (env.SUPABASE_SERVICE_ROLE_KEY || env.ADMIN_PASSCODE || '').trim();
+  if (seed) {
+    const cached = derivedSecretCache.get(seed);
+    if (cached) return cached;
+    const digest = await crypto.subtle.digest('SHA-256', enc.encode(`l7_session_v1:${seed}`));
+    const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+    derivedSecretCache.set(seed, hex);
+    return hex;
+  }
   if (!ephemeralSecret) {
     const bytes = new Uint8Array(32);
     crypto.getRandomValues(bytes);
@@ -249,9 +259,10 @@ async function signToken(
     exp: Math.floor(Date.now() / 1000) + ttlSeconds,
   };
   const body = base64UrlEncode(JSON.stringify(full));
+  const secret = await getSessionSecret(env);
   const key = await crypto.subtle.importKey(
     'raw',
-    enc.encode(getSessionSecret(env)),
+    enc.encode(secret),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign']
@@ -266,9 +277,10 @@ async function verifyToken(env: WorkerEnv, token: string | null): Promise<Sessio
   if (parts.length !== 2) return null;
   const [body, sig] = parts;
   try {
+    const secret = await getSessionSecret(env);
     const key = await crypto.subtle.importKey(
       'raw',
-      enc.encode(getSessionSecret(env)),
+      enc.encode(secret),
       { name: 'HMAC', hash: 'SHA-256' },
       false,
       ['sign']

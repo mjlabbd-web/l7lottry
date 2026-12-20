@@ -177,7 +177,13 @@ const SUPABASE_ANON_KEY = (process.env.SUPABASE_ANON_KEY || '').trim();
 const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 const ADMIN_PASSCODE_ENV = (process.env.ADMIN_PASSCODE || '').trim();
 const SESSION_SECRET =
-  (process.env.SESSION_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+  (process.env.SESSION_SECRET || '').trim() ||
+  (SUPABASE_SERVICE_ROLE_KEY || ADMIN_PASSCODE_ENV
+    ? crypto
+        .createHash('sha256')
+        .update(`l7_session_v1:${SUPABASE_SERVICE_ROLE_KEY || ADMIN_PASSCODE_ENV}`)
+        .digest('hex')
+    : crypto.randomBytes(32).toString('hex'));
 
 const HAS_SUPABASE = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
 const supabaseAdmin: SupabaseClient | null = HAS_SUPABASE

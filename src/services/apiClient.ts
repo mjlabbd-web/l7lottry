@@ -1,6 +1,16 @@
-// Unified client API helper with CSRF header & in-memory Bearer token support
+// Unified client API helper with CSRF header & persistent user Bearer token fallback
+const USER_TOKEN_KEY = 'l7_user_bearer_tok';
 let adminBearerToken: string | null = null;
 let userBearerToken: string | null = null;
+
+function readStoredUserToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(USER_TOKEN_KEY) || null;
+  } catch {
+    return null;
+  }
+}
 
 export function setAdminBearerToken(token: string | null) {
   adminBearerToken = token;
@@ -12,6 +22,21 @@ export function getAdminBearerToken(): string | null {
 
 export function setUserBearerToken(token: string | null) {
   userBearerToken = token;
+  if (typeof window !== 'undefined') {
+    try {
+      if (token) window.localStorage.setItem(USER_TOKEN_KEY, token);
+      else window.localStorage.removeItem(USER_TOKEN_KEY);
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+}
+
+export function getUserBearerToken(): string | null {
+  if (!userBearerToken) {
+    userBearerToken = readStoredUserToken();
+  }
+  return userBearerToken;
 }
 
 export function getDeviceId(): string {
@@ -38,7 +63,7 @@ export function getDeviceId(): string {
 export async function apiRequest<T = Record<string, unknown>>(
   url: string,
   options: RequestInit & { authScope?: 'user' | 'admin' | 'none' } = {}
-): Promise<T & { ok?: boolean; error?: string }> {
+): Promise<T & { ok?: boolean; error?: string; status?: number }> {
   const { authScope = 'user', headers, ...rest } = options;
   const reqHeaders = new Headers(headers || {});
   if (!reqHeaders.has('Content-Type') && rest.body) {
@@ -49,8 +74,9 @@ export async function apiRequest<T = Record<string, unknown>>(
 
   if (authScope === 'admin' && adminBearerToken) {
     reqHeaders.set('Authorization', `Bearer ${adminBearerToken}`);
-  } else if (authScope === 'user' && userBearerToken) {
-    reqHeaders.set('Authorization', `Bearer ${userBearerToken}`);
+  } else if (authScope === 'user') {
+    const uTok = getUserBearerToken();
+    if (uTok) reqHeaders.set('Authorization', `Bearer ${uTok}`);
   }
 
   try {
@@ -64,16 +90,18 @@ export async function apiRequest<T = Record<string, unknown>>(
     if (!contentType.includes('application/json')) {
       return {
         ok: false,
+        status: res.status,
         error: `Server returned status ${res.status}`,
-      } as T & { ok?: boolean; error?: string };
+      } as T & { ok?: boolean; error?: string; status?: number };
     }
 
-    const data = (await res.json()) as T & { ok?: boolean; error?: string };
-    return data;
+    const data = (await res.json()) as T & { ok?: boolean; error?: string; status?: number };
+    return { ...data, status: res.status };
   } catch {
     return {
       ok: false,
+      status: 0,
       error: 'Connection interrupted. Retrying automatically...',
-    } as T & { ok?: boolean; error?: string };
+    } as T & { ok?: boolean; error?: string; status?: number };
   }
 }

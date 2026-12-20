@@ -310,8 +310,76 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, []);
 
+  const USER_AWAY_TIMEOUT_MS = 5 * 60 * 1000;
+  const LEFT_BROWSER_AT_KEY = 'l7_left_browser_at';
+  const LAST_ACTIVE_AT_KEY = 'l7_last_active_at';
+
+  const markUserActive = useCallback(() => {
+    try {
+      window.localStorage.setItem(LAST_ACTIVE_AT_KEY, String(Date.now()));
+      window.localStorage.removeItem(LEFT_BROWSER_AT_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const markUserLeftBrowser = useCallback(() => {
+    if (!userRef.current) return;
+    try {
+      const now = String(Date.now());
+      window.localStorage.setItem(LEFT_BROWSER_AT_KEY, now);
+      window.localStorage.setItem(LAST_ACTIVE_AT_KEY, now);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const isAwayExpired = useCallback((): boolean => {
+    try {
+      const leftAt = Number(window.localStorage.getItem(LEFT_BROWSER_AT_KEY) || 0);
+      const lastActive = Number(window.localStorage.getItem(LAST_ACTIVE_AT_KEY) || 0);
+      const since = leftAt > 0 ? leftAt : lastActive;
+      if (!since || !Number.isFinite(since)) return false;
+      return Date.now() - since >= USER_AWAY_TIMEOUT_MS;
+    } catch {
+      return false;
+    }
+  }, []);
+
+  const clearUserLocalSession = useCallback(() => {
+    setUserBearerToken(null);
+    logoutDemoSession();
+    try {
+      window.localStorage.removeItem(LEFT_BROWSER_AT_KEY);
+      window.localStorage.removeItem(LAST_ACTIVE_AT_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    setUser(null);
+    userRef.current = null;
+    setImpersonatedByAdmin(false);
+    setBalance(0);
+    setHasDeposited(false);
+    setTransactions([]);
+    setBets([]);
+  }, []);
+
   const refreshSessionUser = useCallback(async () => {
     try {
+      if (isAwayExpired()) {
+        try {
+          await apiRequest('/api/auth/logout', { method: 'POST', authScope: 'user' });
+        } catch {
+          // ignore
+        }
+        const hadUser = Boolean(userRef.current);
+        clearUserLocalSession();
+        if (hadUser) {
+          showToast('৫ মিনিট পর ফিরে আসার কারণে নিরাপত্তার জন্য আবার লগইন করুন।', 'info');
+        }
+        return;
+      }
+
       const res = await apiRequest<{
         user: DemoUser | null;
         impersonatedByAdmin?: boolean;
@@ -328,21 +396,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setBets(res.bets);
           betsRef.current = res.bets;
         }
-      } else {
-        setUser(null);
-        userRef.current = null;
-        setImpersonatedByAdmin(false);
-        setBalance(0);
-        setHasDeposited(false);
-        setTransactions([]);
-        setBets([]);
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          markUserActive();
+        }
+      } else if (res.status === 401 || (res.ok && res.user === null)) {
+        // ONLY log out on explicit server auth rejection (401) or missing session,
+        // NEVER on temporary network drops, timeouts, 429, or 5xx errors!
+        clearUserLocalSession();
       }
     } catch {
-      // ignore transient network error
+      // ignore transient network error — keep logged-in user active
     } finally {
       setAuthReady(true);
     }
-  }, [applyServerUserSnapshot]);
+  }, [applyServerUserSnapshot, clearUserLocalSession, isAwayExpired, markUserActive, showToast]);
 
   // Initial load: public site settings + active user session
   useEffect(() => {
@@ -450,16 +517,58 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const userPoll = window.setInterval(() => {
       if (userRef.current && document.visibilityState === 'visible') {
+        markUserActive();
         void refreshSessionUser();
       }
     }, 5000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        markUserLeftBrowser();
+      } else if (document.visibilityState === 'visible' && userRef.current) {
+        if (isAwayExpired()) {
+          void apiRequest('/api/auth/logout', { method: 'POST', authScope: 'user' }).catch(() => {});
+          clearUserLocalSession();
+          showToast('৫ মিনিট পর ফিরে আসার কারণে নিরাপত্তার জন্য আবার লগইন করুন।', 'info');
+        } else {
+          markUserActive();
+          void refreshSessionUser();
+        }
+      }
+    };
+    const handlePageHide = () => {
+      markUserLeftBrowser();
+    };
+    const handleUserActivity = () => {
+      if (userRef.current && document.visibilityState === 'visible') {
+        markUserActive();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('pointerdown', handleUserActivity, { passive: true });
+    window.addEventListener('keydown', handleUserActivity, { passive: true });
 
     return () => {
       if (es) es.close();
       if (supaCleanup) supaCleanup();
       window.clearInterval(userPoll);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('pointerdown', handleUserActivity);
+      window.removeEventListener('keydown', handleUserActivity);
     };
-  }, [applyPublicPayload, applyServerUserSnapshot, refreshSessionUser, showToast]);
+  }, [
+    applyPublicPayload,
+    applyServerUserSnapshot,
+    clearUserLocalSession,
+    isAwayExpired,
+    markUserActive,
+    markUserLeftBrowser,
+    refreshSessionUser,
+    showToast,
+  ]);
 
   const registerUser = useCallback(
     async (params: { phone: string; password: string; confirmPassword: string; inviteCode?: string }) => {
@@ -470,6 +579,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       if (res.ok && res.user) {
         if (res.token) setUserBearerToken(res.token);
+        markUserActive();
         applyServerUserSnapshot(res.user);
         setTransactions([]);
         setBets([]);
@@ -479,7 +589,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       return { ok: false, error: res.error || 'Registration failed' };
     },
-    [applyServerUserSnapshot, showToast]
+    [applyServerUserSnapshot, markUserActive, showToast]
   );
 
   const loginUser = useCallback(
@@ -496,6 +606,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       if (res.ok && res.user) {
         if (res.token) setUserBearerToken(res.token);
+        markUserActive();
         applyServerUserSnapshot(res.user);
         setTransactions(res.transactions || []);
         setBets(res.bets || []);
@@ -506,7 +617,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       return { ok: false, error: res.error || 'Login failed' };
     },
-    [applyServerUserSnapshot, showToast]
+    [applyServerUserSnapshot, markUserActive, showToast]
   );
 
   const logoutUser = useCallback(async () => {
@@ -515,17 +626,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {
       // ignore
     }
-    setUserBearerToken(null);
-    logoutDemoSession();
-    setUser(null);
-    userRef.current = null;
-    setImpersonatedByAdmin(false);
-    setBalance(0);
-    setHasDeposited(false);
-    setTransactions([]);
-    setBets([]);
+    clearUserLocalSession();
     showToast('Logged out.', 'info');
-  }, [showToast]);
+  }, [clearUserLocalSession, showToast]);
 
   const applyImpersonatedUser = useCallback(
     (payload: {

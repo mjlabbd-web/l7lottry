@@ -8,6 +8,7 @@ import {
   Copy,
   Gift,
   History,
+  Home,
   RefreshCw,
   ShieldCheck,
   X,
@@ -70,6 +71,7 @@ export const DepositPage: React.FC = () => {
   const [howToTrxOpen, setHowToTrxOpen] = useState(false);
   const [expiryTime, setExpiryTime] = useState<string>('');
   const [remainingSeconds, setRemainingSeconds] = useState<number>(596);
+  const [depositSuccessOpen, setDepositSuccessOpen] = useState(false);
 
   const activeChannel =
     channels.find((c) => c.id === selectedChannelId) || channels[0];
@@ -141,6 +143,7 @@ export const DepositPage: React.FC = () => {
     simulateDeposit(creditedAmount, method, `${activeChannel.name} · TrxID:${cleaned}`);
     setGatewayOpen(false);
     setTrxId('');
+    setDepositSuccessOpen(true);
   };
 
   const depositHistory = transactions.filter((t) => t.type === TransactionType.DEPOSIT);
@@ -927,6 +930,51 @@ export const DepositPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Deposit Submitted Confirmation Notification Modal */}
+      {depositSuccessOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm rounded-3xl bg-[#0C1338] border border-[#28419E] p-6 text-center shadow-2xl space-y-5">
+            <div className="mx-auto w-14 h-14 rounded-full bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center">
+              <Check className="w-8 h-8 text-emerald-400 stroke-[3]" />
+            </div>
+
+            <p className="text-[15px] font-bold text-white leading-relaxed">
+              আপনার ডিপোজিট এর আবেদন জমা হয়েছে আপনার সকল তথ্য সঠিক থাকলে এক থেকে পাঁচ মিনিটের মধ্যে আপনার একাউন্টে আপনার অর্থ জমা হবে
+            </p>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setDepositSuccessOpen(false);
+                  navigate('/deposit-history');
+                }}
+                className="inline-flex items-center justify-center gap-1.5 py-3 px-3 rounded-xl bg-[#16276D] hover:bg-[#1E3591] border border-[#3454C4] text-white text-xs font-extrabold cursor-pointer active:scale-95 transition-transform"
+              >
+                <History className="w-4 h-4 text-[#38BDF8] shrink-0" />
+                <span>হিস্টরি দেখুন</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDepositSuccessOpen(false);
+                  navigate('/');
+                }}
+                className="inline-flex items-center justify-center gap-1.5 py-3 px-3 rounded-xl l7-cta-gradient text-white text-xs font-extrabold cursor-pointer active:scale-95 transition-transform"
+              >
+                <Home className="w-4 h-4 shrink-0" />
+                <span>হোম ফিরে যান</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 };
