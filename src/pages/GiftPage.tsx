@@ -5,23 +5,31 @@ import { usePlatform } from '../context/PlatformContext';
 import { TransactionType } from '../types/platform';
 
 export const GiftPage: React.FC = () => {
-  const { transactions, claimDemoBonus, showToast } = usePlatform();
+  const { transactions, redeemGiftCode, showToast } = usePlatform();
   const [giftCode, setGiftCode] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const giftHistory = transactions.filter(
     (t) => t.type === TransactionType.BONUS && t.method.toLowerCase().includes('gift')
   );
 
-  const handleReceive = (e: React.FormEvent) => {
+  const handleReceive = async (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = giftCode.trim();
+    const trimmed = giftCode.trim().toUpperCase();
     if (!trimmed) {
       showToast('Please enter gift code', 'error');
       return;
     }
-    const ok = claimDemoBonus(50, `Gift Code (${trimmed.toUpperCase()})`);
-    if (ok) {
-      setGiftCode('');
+    setSubmitting(true);
+    try {
+      const res = await redeemGiftCode(trimmed);
+      if (res.ok) {
+        setGiftCode('');
+      } else {
+        showToast(res.error || 'Invalid gift code', 'error');
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -62,15 +70,16 @@ export const GiftPage: React.FC = () => {
                 value={giftCode}
                 onChange={(e) => setGiftCode(e.target.value)}
                 placeholder="Please enter gift code"
-                className="w-full rounded-full bg-[#080D29] border border-[#1D2C73] px-5 py-3 text-[14px] font-medium text-white placeholder:text-[#8B98C7] focus:outline-none focus:ring-2 focus:ring-[#38BDF8]"
+                className="w-full rounded-full bg-[#080D29] border border-[#1D2C73] px-5 py-3 text-[14px] font-medium text-white placeholder:text-[#8B98C7] focus:outline-none focus:ring-2 focus:ring-[#38BDF8] uppercase"
               />
             </div>
 
             <button
               type="submit"
-              className="w-full py-3 rounded-full l7-cta-gradient text-white text-[15px] font-bold shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+              disabled={submitting}
+              className="w-full py-3 rounded-full l7-cta-gradient text-white text-[15px] font-bold shadow-md active:scale-[0.99] transition-transform cursor-pointer disabled:opacity-60"
             >
-              Receive
+              {submitting ? 'Applying...' : 'Receive'}
             </button>
           </form>
 

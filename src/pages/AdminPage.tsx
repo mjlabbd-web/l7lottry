@@ -7,10 +7,12 @@ import {
   ArrowUp,
   Ban,
   CheckCircle2,
+  Copy,
   Database,
   Dices,
   Eye,
   EyeOff,
+  Gift,
   Image as ImageIcon,
   LayoutDashboard,
   Lock,
@@ -34,14 +36,22 @@ import { usePlatform } from '../context/PlatformContext';
 import { apiRequest, setAdminBearerToken } from '../services/apiClient';
 import { getColorsForNumber, getPeriodId, getRemainingSeconds, getSizeForNumber } from '../services/gameService';
 import {
+  getLotteryPeriodId,
+  getLotteryRemainingSeconds,
+  type LotteryGameType,
+  type LotteryInterval,
+} from '../services/lotteryGamesService';
+import {
   AdminOverviewPayload,
   AdminUserRecord,
+  GiftCodeRecord,
   HomeBannerItem,
+  LotteryOverridesMap,
   SiteSettings,
 } from '../types/admin';
 import { DemoBet, TransactionRecord, WinGoMode } from '../types/platform';
 
-type AdminTab = 'overview' | 'wingo' | 'users' | 'banners' | 'site' | 'logs';
+type AdminTab = 'overview' | 'wingo' | 'users' | 'gifts' | 'banners' | 'site' | 'logs';
 
 const WINGO_MODES: { mode: WinGoMode; label: string }[] = [
   { mode: WinGoMode.SEC_30, label: 'WinGo 30s' },
@@ -77,10 +87,15 @@ export const AdminPage: React.FC = () => {
   const [overview, setOverview] = useState<AdminOverviewPayload | null>(null);
   const [loadingData, setLoadingData] = useState(false);
 
-  // WinGo Control state
+  // WinGo & Lottery Control state
   const [selectedMode, setSelectedMode] = useState<WinGoMode>(WinGoMode.SEC_30);
   const [tick, setTick] = useState(0);
   const [crashTargetInput, setCrashTargetInput] = useState('');
+  const [k3Mode, setK3Mode] = useState<LotteryInterval>('1m');
+  const [k3Dice, setK3Dice] = useState<[number, number, number]>([1, 2, 3]);
+  const [fiveDMode, setFiveDMode] = useState<LotteryInterval>('1m');
+  const [fiveDDigits, setFiveDDigits] = useState<[number, number, number, number, number]>([1, 2, 3, 4, 5]);
+  const [trxMode, setTrxMode] = useState<LotteryInterval>('1m');
 
   // Users search & modals
   const [userSearch, setUserSearch] = useState('');
@@ -103,6 +118,13 @@ export const AdminPage: React.FC = () => {
   const [bannersDraft, setBannersDraft] = useState<HomeBannerItem[]>([]);
   const [newBannerSrc, setNewBannerSrc] = useState('');
   const [newBannerAlt, setNewBannerAlt] = useState('');
+
+  // Gift Codes state
+  const [gcCode, setGcCode] = useState('');
+  const [gcAmount, setGcAmount] = useState('50');
+  const [gcMaxUses, setGcMaxUses] = useState('1');
+  const [gcNote, setGcNote] = useState('');
+  const [gcBusy, setGcBusy] = useState(false);
   const [newBannerTo, setNewBannerTo] = useState('/activity');
   const [savingSite, setSavingSite] = useState(false);
 
@@ -296,6 +318,47 @@ export const AdminPage: React.FC = () => {
         : `WinGo ${mode} locked to #${num} (${getSizeForNumber(num)}) for ALL users!`,
       'success'
     );
+  };
+
+  // K3 / 5D / TrxWinGo Override
+  const handleLotteryOverride = async (
+    game: LotteryGameType,
+    mode: LotteryInterval,
+    payload: {
+      dice?: [number, number, number];
+      digits?: [number, number, number, number, number];
+      number?: number;
+      clear?: boolean;
+    }
+  ) => {
+    const res = await apiRequest<{ lotteryOverrides: LotteryOverridesMap }>(
+      '/api/admin/lottery/override',
+      {
+        method: 'POST',
+        authScope: 'admin',
+        body: JSON.stringify({ game, mode, ...payload }),
+      }
+    );
+    if (!res.ok) {
+      showToast(res.error || `Failed to update ${game.toUpperCase()} result`, 'error');
+      return;
+    }
+    setOverview((prev) => (prev ? { ...prev, lotteryOverrides: res.lotteryOverrides } : prev));
+    if (payload.clear) {
+      showToast(`${game.toUpperCase()} ${mode} reset to auto draw`, 'success');
+    } else if (game === 'k3' && payload.dice) {
+      showToast(
+        `K3 ${mode} locked to [${payload.dice.join(', ')}] (Sum ${payload.dice[0] + payload.dice[1] + payload.dice[2]})`,
+        'success'
+      );
+    } else if (game === '5d' && payload.digits) {
+      showToast(
+        `5D ${mode} locked to [${payload.digits.join(' - ')}] (Sum ${payload.digits.reduce((a, b) => a + b, 0)})`,
+        'success'
+      );
+    } else if (game === 'trx' && typeof payload.number === 'number') {
+      showToast(`TrxWinGo ${mode} locked to #${payload.number} (${getSizeForNumber(payload.number)})`, 'success');
+    }
   };
 
   // Crash Control
@@ -506,6 +569,72 @@ export const AdminPage: React.FC = () => {
     await fetchOverview();
   };
 
+  const handleGenerateGiftCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = Number(gcAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      showToast('Enter a valid gift code amount', 'error');
+      return;
+    }
+    setGcBusy(true);
+    try {
+      const res = await apiRequest<{ giftCode?: GiftCodeRecord; giftCodes?: GiftCodeRecord[] }>(
+        '/api/admin/gift-codes',
+        {
+          method: 'POST',
+          authScope: 'admin',
+          body: JSON.stringify({
+            code: gcCode.trim() || undefined,
+            amount: amt,
+            maxUses: Math.max(1, Number(gcMaxUses) || 1),
+            note: gcNote.trim(),
+          }),
+        }
+      );
+      if (!res.ok) {
+        showToast(res.error || 'Could not create gift code', 'error');
+        return;
+      }
+      if (res.giftCodes) {
+        setOverview((prev) => (prev ? { ...prev, giftCodes: res.giftCodes! } : prev));
+      }
+      setGcCode('');
+      setGcNote('');
+      showToast(`Gift code ${res.giftCode?.code || ''} created!`, 'success');
+    } finally {
+      setGcBusy(false);
+    }
+  };
+
+  const handleToggleGiftCode = async (id: string) => {
+    const res = await apiRequest<{ giftCodes?: GiftCodeRecord[] }>(
+      `/api/admin/gift-codes/${id}/toggle`,
+      { method: 'POST', authScope: 'admin' }
+    );
+    if (!res.ok) {
+      showToast(res.error || 'Failed to toggle code', 'error');
+      return;
+    }
+    if (res.giftCodes) {
+      setOverview((prev) => (prev ? { ...prev, giftCodes: res.giftCodes! } : prev));
+    }
+  };
+
+  const handleDeleteGiftCode = async (id: string) => {
+    const res = await apiRequest<{ giftCodes?: GiftCodeRecord[] }>(
+      `/api/admin/gift-codes/${id}`,
+      { method: 'DELETE', authScope: 'admin' }
+    );
+    if (!res.ok) {
+      showToast(res.error || 'Failed to delete code', 'error');
+      return;
+    }
+    if (res.giftCodes) {
+      setOverview((prev) => (prev ? { ...prev, giftCodes: res.giftCodes! } : prev));
+    }
+    showToast('Gift code deleted', 'info');
+  };
+
   const filteredUsers = useMemo(() => {
     if (!overview) return [];
     const q = userSearch.trim().toLowerCase();
@@ -637,6 +766,7 @@ export const AdminPage: React.FC = () => {
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'wingo', label: 'WinGo Live', icon: Dices },
     { id: 'users', label: 'Users', icon: Users },
+    { id: 'gifts', label: 'Gift Codes', icon: Gift },
     { id: 'banners', label: 'Banners', icon: ImageIcon },
     { id: 'site', label: 'Site A-Z', icon: Sliders },
     { id: 'logs', label: 'Requests', icon: ReceiptText },
@@ -939,6 +1069,301 @@ export const AdminPage: React.FC = () => {
               </div>
             </div>
 
+            {/* K3 Live Dice Control */}
+            {(() => {
+              const k3Key = `k3:${k3Mode}`;
+              const k3Lock = overview?.lotteryOverrides?.[k3Key];
+              const k3Period = getLotteryPeriodId('k3', k3Mode);
+              const k3Rem = getLotteryRemainingSeconds(k3Mode);
+              const k3Sum = k3Dice[0] + k3Dice[1] + k3Dice[2];
+              return (
+                <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-extrabold text-white">K3 Live Dice Control</h3>
+                      <p className="text-xs text-slate-400">
+                        Lock exact 3 dice (1–6) for the next K3 draw across all users.
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[#070D29] border border-[#233994] px-3 py-1.5 text-right">
+                      <div className="text-[10px] font-bold text-slate-400">
+                        Period: <span className="font-mono-num text-sky-300">{k3Period.slice(-8)}</span>
+                      </div>
+                      <div className="text-lg font-black font-mono-num text-amber-300 leading-tight">
+                        {String(Math.floor(k3Rem / 60)).padStart(2, '0')}:{String(k3Rem % 60).padStart(2, '0')}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {(['1m', '3m', '5m', '10m'] as LotteryInterval[]).map((m) => {
+                      const locked = overview?.lotteryOverrides?.[`k3:${m}`];
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setK3Mode(m)}
+                          className={`py-2 px-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                            k3Mode === m
+                              ? 'bg-[#2563EB] border-sky-300 text-white'
+                              : 'bg-[#070D29] border-[#1D2E75] text-slate-300 hover:bg-[#101C52]'
+                          }`}
+                        >
+                          K3 {m}
+                          {locked?.dice && (
+                            <span className="block text-[10px] text-amber-300 font-black mt-0.5">
+                              Locked: {locked.dice.join('-')}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {k3Lock?.dice ? (
+                    <div className="rounded-xl bg-amber-950/50 border border-amber-400/50 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap text-xs font-bold text-amber-200">
+                      <span>
+                        Next K3 {k3Mode} LOCKED to [{k3Lock.dice.join(', ')}] (Sum{' '}
+                        {k3Lock.dice[0] + k3Lock.dice[1] + k3Lock.dice[2]})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleLotteryOverride('k3', k3Mode, { clear: true })}
+                        className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-3">
+                    {[0, 1, 2].map((idx) => (
+                      <div key={idx} className="space-y-1">
+                        <div className="text-[10px] font-bold text-slate-400 uppercase">Die {idx + 1}</div>
+                        <select
+                          value={k3Dice[idx]}
+                          onChange={(e) => {
+                            const next = [...k3Dice] as [number, number, number];
+                            next[idx] = Number(e.target.value);
+                            setK3Dice(next);
+                          }}
+                          className="w-16 rounded-xl bg-[#070D29] border border-[#223585] px-2.5 py-2 text-sm font-black font-mono-num text-white"
+                        >
+                          {[1, 2, 3, 4, 5, 6].map((v) => (
+                            <option key={v} value={v}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                    <div className="pt-4 flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-sky-300">
+                        Sum: {k3Sum} ({k3Sum >= 11 ? 'Big' : 'Small'} · {k3Sum % 2 === 0 ? 'Even' : 'Odd'})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleLotteryOverride('k3', k3Mode, { dice: k3Dice })}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
+                      >
+                        Lock K3 Result
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 5D Live 5-Digit Control */}
+            {(() => {
+              const fdKey = `5d:${fiveDMode}`;
+              const fdLock = overview?.lotteryOverrides?.[fdKey];
+              const fdPeriod = getLotteryPeriodId('5d', fiveDMode);
+              const fdRem = getLotteryRemainingSeconds(fiveDMode);
+              const fdSum = fiveDDigits.reduce((a, b) => a + b, 0);
+              return (
+                <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-extrabold text-white">5D Live 5-Digit Control</h3>
+                      <p className="text-xs text-slate-400">
+                        Lock exact digits A–E (0–9) for the next 5D draw across all users.
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[#070D29] border border-[#233994] px-3 py-1.5 text-right">
+                      <div className="text-[10px] font-bold text-slate-400">
+                        Period: <span className="font-mono-num text-sky-300">{fdPeriod.slice(-8)}</span>
+                      </div>
+                      <div className="text-lg font-black font-mono-num text-amber-300 leading-tight">
+                        {String(Math.floor(fdRem / 60)).padStart(2, '0')}:{String(fdRem % 60).padStart(2, '0')}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {(['1m', '3m', '5m', '10m'] as LotteryInterval[]).map((m) => {
+                      const locked = overview?.lotteryOverrides?.[`5d:${m}`];
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setFiveDMode(m)}
+                          className={`py-2 px-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                            fiveDMode === m
+                              ? 'bg-[#2563EB] border-sky-300 text-white'
+                              : 'bg-[#070D29] border-[#1D2E75] text-slate-300 hover:bg-[#101C52]'
+                          }`}
+                        >
+                          5D {m}
+                          {locked?.digits && (
+                            <span className="block text-[10px] text-amber-300 font-black mt-0.5">
+                              Locked: {locked.digits.join('')}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {fdLock?.digits ? (
+                    <div className="rounded-xl bg-amber-950/50 border border-amber-400/50 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap text-xs font-bold text-amber-200">
+                      <span>
+                        Next 5D {fiveDMode} LOCKED to [{fdLock.digits.join(' - ')}] (Sum{' '}
+                        {fdLock.digits.reduce((a, b) => a + b, 0)})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleLotteryOverride('5d', fiveDMode, { clear: true })}
+                        className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {(['A', 'B', 'C', 'D', 'E'] as const).map((label, idx) => (
+                      <div key={label} className="space-y-1">
+                        <div className="text-[10px] font-bold text-slate-400 uppercase">{label}</div>
+                        <select
+                          value={fiveDDigits[idx]}
+                          onChange={(e) => {
+                            const next = [...fiveDDigits] as [number, number, number, number, number];
+                            next[idx] = Number(e.target.value);
+                            setFiveDDigits(next);
+                          }}
+                          className="w-14 rounded-xl bg-[#070D29] border border-[#223585] px-2 py-2 text-sm font-black font-mono-num text-white"
+                        >
+                          {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((v) => (
+                            <option key={v} value={v}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                    <div className="pt-4 flex items-center gap-2 flex-wrap">
+                      <span className="text-xs font-bold text-sky-300">
+                        Sum: {fdSum} ({fdSum >= 23 ? 'Big' : 'Small'} · {fdSum % 2 === 0 ? 'Even' : 'Odd'})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleLotteryOverride('5d', fiveDMode, { digits: fiveDDigits })}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
+                      >
+                        Lock 5D Result
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* TrxWinGo Live Number Control */}
+            {(() => {
+              const trxKey = `trx:${trxMode}`;
+              const trxLock = overview?.lotteryOverrides?.[trxKey];
+              const trxPeriod = getLotteryPeriodId('trx', trxMode);
+              const trxRem = getLotteryRemainingSeconds(trxMode);
+              return (
+                <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-extrabold text-white">TrxWinGo Live Number Control</h3>
+                      <p className="text-xs text-slate-400">
+                        Tap a digit (0–9) to lock the next TrxWinGo draw result across all users.
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-[#070D29] border border-[#233994] px-3 py-1.5 text-right">
+                      <div className="text-[10px] font-bold text-slate-400">
+                        Period: <span className="font-mono-num text-sky-300">{trxPeriod.slice(-8)}</span>
+                      </div>
+                      <div className="text-lg font-black font-mono-num text-amber-300 leading-tight">
+                        {String(Math.floor(trxRem / 60)).padStart(2, '0')}:{String(trxRem % 60).padStart(2, '0')}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-2">
+                    {(['1m', '3m', '5m', '10m'] as LotteryInterval[]).map((m) => {
+                      const locked = overview?.lotteryOverrides?.[`trx:${m}`];
+                      return (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => setTrxMode(m)}
+                          className={`py-2 px-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                            trxMode === m
+                              ? 'bg-[#2563EB] border-sky-300 text-white'
+                              : 'bg-[#070D29] border-[#1D2E75] text-slate-300 hover:bg-[#101C52]'
+                          }`}
+                        >
+                          TRX {m}
+                          {typeof locked?.number === 'number' && (
+                            <span className="block text-[10px] text-amber-300 font-black mt-0.5">
+                              Locked: #{locked.number}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {typeof trxLock?.number === 'number' ? (
+                    <div className="rounded-xl bg-amber-950/50 border border-amber-400/50 px-3.5 py-2.5 flex items-center justify-between gap-2 flex-wrap text-xs font-bold text-amber-200">
+                      <span>
+                        Next TrxWinGo {trxMode} LOCKED to #{trxLock.number} ({getSizeForNumber(trxLock.number)} ·{' '}
+                        {getColorsForNumber(trxLock.number).join('/')})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleLotteryOverride('trx', trxMode, { clear: true })}
+                        className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  ) : null}
+                  <div className="grid grid-cols-5 gap-2">
+                    {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => {
+                      const isLockedHere = trxLock?.number === num;
+                      return (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => void handleLotteryOverride('trx', trxMode, { number: num })}
+                          className={`rounded-2xl py-2.5 flex flex-col items-center justify-center gap-0.5 border-2 transition cursor-pointer active:scale-95 bg-gradient-to-b ${getBallStyle(
+                            num
+                          )} ${
+                            isLockedHere
+                              ? 'border-yellow-300 ring-2 ring-yellow-300/70 scale-[1.03]'
+                              : 'border-white/20 hover:border-white/60'
+                          }`}
+                        >
+                          <span className="text-xl font-black text-white drop-shadow">{num}</span>
+                          <span className="text-[9px] font-bold text-white/90 uppercase">
+                            {getSizeForNumber(num)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* L7 Crash Next Round Override */}
             <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3">
               <div className="flex items-center gap-2">
@@ -1097,6 +1522,9 @@ export const AdminPage: React.FC = () => {
                       <span>Balance: <b className="text-emerald-400 font-mono-num">৳{u.balance.toFixed(2)}</b></span>
                       <span>Deposit: <b className="text-sky-300 font-mono-num">৳{u.totalDeposit.toFixed(2)}</b></span>
                       <span>Ref: <b className="text-slate-200">{u.referredBy || '—'}</b></span>
+                      {u.ip && (
+                        <span>IP: <b className="text-amber-300 font-mono-num">{u.ip}</b></span>
+                      )}
                     </div>
                   </div>
 
@@ -1474,10 +1902,161 @@ export const AdminPage: React.FC = () => {
           </div>
         )}
 
+        {/* ================= GIFT CODES GENERATOR ================= */}
+        {tab === 'gifts' && (
+          <div className="space-y-4">
+            <form
+              onSubmit={handleGenerateGiftCode}
+              className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3"
+            >
+              <div className="flex items-center gap-2">
+                <span className="w-8 h-8 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center">
+                  <Gift className="w-4 h-4" />
+                </span>
+                <div>
+                  <h2 className="text-base font-extrabold text-white leading-tight">Generate Gift Code</h2>
+                  <div className="text-[11px] text-slate-400">
+                    Credits user immediately on redeem · Requires 2× betting turnover before withdraw
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    value={gcCode}
+                    onChange={(e) => setGcCode(e.target.value.toUpperCase())}
+                    placeholder="Auto if empty"
+                    className="w-full rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white font-mono-num uppercase"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setGcCode(`L7${Math.random().toString(36).slice(2, 10).toUpperCase()}`)
+                    }
+                    className="px-2.5 rounded-xl bg-[#16276D] hover:bg-[#1E3591] text-[11px] font-bold text-sky-300 cursor-pointer shrink-0"
+                  >
+                    Auto
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  min="1"
+                  step="any"
+                  value={gcAmount}
+                  onChange={(e) => setGcAmount(e.target.value)}
+                  placeholder="Amount (৳)"
+                  className="rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white font-mono-num"
+                />
+                <input
+                  type="number"
+                  min="1"
+                  max="10000"
+                  value={gcMaxUses}
+                  onChange={(e) => setGcMaxUses(e.target.value)}
+                  placeholder="Max Uses"
+                  className="rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white font-mono-num"
+                />
+                <input
+                  type="text"
+                  value={gcNote}
+                  onChange={(e) => setGcNote(e.target.value)}
+                  placeholder="Note (optional)"
+                  className="rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={gcBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#2563EB] to-[#0EA5E9] text-xs font-extrabold text-white cursor-pointer disabled:opacity-60"
+              >
+                <Plus className="w-4 h-4" />
+                {gcBusy ? 'Generating...' : 'Generate Gift Code'}
+              </button>
+            </form>
+
+            <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3">
+              <h3 className="text-sm font-extrabold text-white">Active &amp; Used Gift Codes</h3>
+              <div className="space-y-2">
+                {(overview?.giftCodes || []).map((g) => (
+                  <div
+                    key={g.id}
+                    className="rounded-xl bg-[#070D29] border border-[#223585] p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono-num font-black text-amber-300 text-sm tracking-wider">
+                          {g.code}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(g.code).catch(() => {});
+                            showToast(`Copied ${g.code}`, 'success');
+                          }}
+                          className="p-1 rounded bg-[#16276D] text-sky-300 hover:bg-[#1E3591] cursor-pointer"
+                          title="Copy Code"
+                        >
+                          <Copy className="w-3 h-3" />
+                        </button>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                            g.active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-300'
+                          }`}
+                        >
+                          {g.active ? 'Active' : 'Paused'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        ৳{Number(g.amount).toFixed(2)} · 2× Turnover: ৳{(Number(g.amount) * 2).toFixed(2)} · Used: {g.usedBy?.length || 0}/{g.maxUses}
+                        {g.note ? ` · ${g.note}` : ''}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleToggleGiftCode(g.id)}
+                        className="px-2.5 py-1 rounded-lg bg-[#16276D] hover:bg-[#1E3591] text-[11px] font-bold text-white cursor-pointer"
+                      >
+                        {g.active ? 'Pause' : 'Enable'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteGiftCode(g.id)}
+                        className="p-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-300 cursor-pointer"
+                        title="Delete Code"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {(!overview?.giftCodes || overview.giftCodes.length === 0) && (
+                  <div className="py-6 text-center text-xs text-slate-400">
+                    No gift codes created yet. Generate one above!
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ================= REQUESTS & TRANSACTIONS LOG ================= */}
         {tab === 'logs' && (
           <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3">
-            <h2 className="text-base font-extrabold text-white">Deposits, Withdraws &amp; Activity Log</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-extrabold text-white">Deposits, Withdraws &amp; Activity Log</h2>
+              <div className="flex items-center gap-2 text-[11px] font-bold">
+                <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                  Pending Deposits: {overview?.stats.pendingDepositCount || 0}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300">
+                  Pending Withdraws: {overview?.stats.pendingWithdrawCount || 0}
+                </span>
+              </div>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="text-slate-400 border-b border-white/10">
@@ -1500,10 +2079,14 @@ export const AdminPage: React.FC = () => {
                       <td className="py-2.5 pr-3 text-sky-300 font-semibold">{t.type}</td>
                       <td className="py-2.5 pr-3 text-slate-300">
                         <div>{t.method}</div>
+                        {t.channel && <div className="text-[10px] text-amber-300/90 font-mono-num">{t.channel}</div>}
                         {t.note && <div className="text-[10px] text-slate-500">{t.note}</div>}
                       </td>
                       <td className="py-2.5 pr-3 font-mono-num font-bold text-white">
                         ৳{Number(t.amount).toFixed(2)}
+                        {t.receivedAmount && t.receivedAmount !== t.amount && (
+                          <div className="text-[10px] text-emerald-400">+Bonus: ৳{Number(t.receivedAmount).toFixed(2)}</div>
+                        )}
                       </td>
                       <td className="py-2.5 pr-3">
                         <span
@@ -1519,13 +2102,13 @@ export const AdminPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-2.5">
-                        {t.type === 'Withdraw' && t.status === 'Pending' ? (
+                        {(t.type === 'Withdraw' || t.type === 'Deposit') && t.status === 'Pending' ? (
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() => void handleTxStatus(t.id, 'Completed')}
                               className="p-1.5 rounded bg-emerald-600/25 text-emerald-300 hover:bg-emerald-600/40 cursor-pointer"
-                              title="Approve"
+                              title={t.type === 'Deposit' ? 'Approve & Credit Balance' : 'Approve Withdrawal'}
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
                             </button>
@@ -1533,7 +2116,7 @@ export const AdminPage: React.FC = () => {
                               type="button"
                               onClick={() => void handleTxStatus(t.id, 'Rejected')}
                               className="p-1.5 rounded bg-rose-600/25 text-rose-300 hover:bg-rose-600/40 cursor-pointer"
-                              title="Reject & Refund"
+                              title={t.type === 'Deposit' ? 'Reject Deposit' : 'Reject & Refund'}
                             >
                               <XCircle className="w-3.5 h-3.5" />
                             </button>
@@ -1732,6 +2315,9 @@ export const AdminPage: React.FC = () => {
               <div>Total Deposit: <b className="text-sky-300">৳{detailUser.totalDeposit.toFixed(2)}</b></div>
               <div>Total Withdraw: <b className="text-amber-300">৳{detailUser.totalWithdraw.toFixed(2)}</b></div>
               <div>Referred By: <b className="text-white">{detailUser.referredBy || 'Direct'}</b></div>
+              {detailUser.ip && (
+                <div>Tracked IP: <b className="text-amber-300 font-mono-num">{detailUser.ip}</b></div>
+              )}
             </div>
 
             <div className="flex gap-2">

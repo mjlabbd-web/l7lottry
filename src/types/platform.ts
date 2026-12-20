@@ -26,8 +26,9 @@ export enum TransactionType {
 }
 
 export enum TransactionStatus {
-  COMPLETED = 'Completed (Demo)',
-  PENDING = 'Processing (Demo)',
+  COMPLETED = 'Completed',
+  PENDING = 'Pending',
+  REJECTED = 'Rejected',
 }
 
 export interface DemoUser {
@@ -47,6 +48,9 @@ export interface DemoUser {
   isBanned?: boolean;
   banReason?: string | null;
   lastLoginAt?: string | null;
+  requiredTurnover?: number;
+  completedTurnover?: number;
+  remainingTurnover?: number;
 }
 
 export interface WinGoResult {
@@ -59,7 +63,7 @@ export interface WinGoResult {
 
 export interface DemoBet {
   id: string;
-  mode: WinGoMode;
+  mode: WinGoMode | '10m';
   period: string;
   selection: string;
   multiplier: number;

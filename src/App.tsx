@@ -17,9 +17,11 @@ import { CouponsPage } from './pages/CouponsPage';
 import { CustomerServicePage } from './pages/CustomerServicePage';
 import { DepositHistoryPage } from './pages/DepositHistoryPage';
 import { DepositPage } from './pages/DepositPage';
+import { FiveDPage } from './pages/FiveDPage';
 import { GameStatisticsPage } from './pages/GameStatisticsPage';
 import { GiftPage } from './pages/GiftPage';
 import { HomePage } from './pages/HomePage';
+import { K3Page } from './pages/K3Page';
 import { L7CrashPage } from './pages/L7CrashPage';
 import { LanguagePage } from './pages/LanguagePage';
 import { LiveChatPage } from './pages/LiveChatPage';
@@ -29,6 +31,7 @@ import { RebatePage } from './pages/RebatePage';
 import { SettingsCenterPage } from './pages/SettingsCenterPage';
 import { SuperAcePage } from './pages/SuperAcePage';
 import { SuperJackpotPage } from './pages/SuperJackpotPage';
+import { TrxWinGoPage } from './pages/TrxWinGoPage';
 import { VipPage } from './pages/VipPage';
 import { WalletPage } from './pages/WalletPage';
 import { WinGoPage } from './pages/WinGoPage';
@@ -61,6 +64,28 @@ const AppRouterInner: React.FC = () => {
       }
     }
   }, [isAdminRoute, isAuthRoute, navigate]);
+
+  // Anti-copy protection across website text & numbers (inputs/textareas stay usable)
+  useEffect(() => {
+    const isEditable = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      const tag = target.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable;
+    };
+    const prevent = (e: Event) => {
+      if (!isEditable(e.target)) e.preventDefault();
+    };
+    document.addEventListener('copy', prevent);
+    document.addEventListener('cut', prevent);
+    document.addEventListener('contextmenu', prevent);
+    document.addEventListener('dragstart', prevent);
+    return () => {
+      document.removeEventListener('copy', prevent);
+      document.removeEventListener('cut', prevent);
+      document.removeEventListener('contextmenu', prevent);
+      document.removeEventListener('dragstart', prevent);
+    };
+  }, []);
 
   // Wait briefly for initial session check
   if (!authReady && !isAdminRoute) {
@@ -152,6 +177,9 @@ const AppRouterInner: React.FC = () => {
         <Route path="/auth" element={<AuthPage />} />
         <Route path="/" element={<HomePage />} />
         <Route path="/wingo" element={<WinGoPage />} />
+        <Route path="/k3" element={<K3Page />} />
+        <Route path="/5d" element={<FiveDPage />} />
+        <Route path="/trx" element={<TrxWinGoPage />} />
         <Route path="/l7crash" element={<L7CrashPage />} />
         <Route path="/super-ace" element={<SuperAcePage />} />
         <Route path="/activity" element={<ActivityPage />} />

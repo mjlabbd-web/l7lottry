@@ -122,3 +122,18 @@ export function evaluateSelectionWin(selection: string, result: WinGoResult): nu
   }
   return 0;
 }
+
+export const WINGO_WIN_FEE_RATE = 0.02;
+
+export function calculateWinGoWinFee(amount: number, mult: number): number {
+  if (mult <= 0 || amount <= 0) return 0;
+  const gross = amount * mult;
+  return Number((gross * WINGO_WIN_FEE_RATE).toFixed(2));
+}
+
+export function calculateWinGoNetPayout(amount: number, mult: number): number {
+  if (mult <= 0 || amount <= 0) return 0;
+  const gross = amount * mult;
+  return Number((gross * (1 - WINGO_WIN_FEE_RATE)).toFixed(2));
+}
+

@@ -10,6 +10,7 @@ const WITHDRAW_PRESETS = [100, 500, 2000, 5000, 10000, 15000, 20000, 25000];
 export const WithdrawPage: React.FC = () => {
   const navigate = useNavigate();
   const {
+    user,
     balance,
     boundNagad,
     boundBkash,
@@ -21,6 +22,11 @@ export const WithdrawPage: React.FC = () => {
     refreshBalance,
     showToast,
   } = usePlatform();
+
+  const requiredTurnover = Number(user?.requiredTurnover ?? 0);
+  const completedTurnover = Number(user?.completedTurnover ?? 0);
+  const remainingTurnover = Math.max(0, Number(user?.remainingTurnover ?? Math.max(0, requiredTurnover - completedTurnover)));
+  const turnoverPct = requiredTurnover > 0 ? Math.min(100, Math.round((completedTurnover / requiredTurnover) * 100)) : 100;
 
   const [method, setMethod] = useState<'E-Wallet' | 'USDT'>('E-Wallet');
   const [ewalletProvider, setEwalletProvider] = useState<'NAGAD' | 'BKASH'>('NAGAD');
@@ -284,19 +290,45 @@ export const WithdrawPage: React.FC = () => {
                 ৳{parsedAmount.toFixed(2)}
               </span>
             </div>
+
+            {requiredTurnover > 0 && (
+              <div className="rounded-xl bg-[#080D29] border border-[#1D2C73] p-3 space-y-2 mt-1">
+                <div className="flex items-center justify-between text-[11.5px] font-semibold">
+                  <span className="text-[#B8C5EE]">2× Betting Turnover</span>
+                  <span className={remainingTurnover > 0 ? 'text-amber-300 font-mono-num' : 'text-emerald-400 font-mono-num'}>
+                    {remainingTurnover > 0 ? `Need ৳${remainingTurnover.toFixed(2)} more` : 'Unlocked'}
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-[#131E54] overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${remainingTurnover > 0 ? 'bg-amber-400' : 'bg-emerald-400'}`}
+                    style={{ width: `${turnoverPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-[#9BA8D6] font-mono-num">
+                  <span>Bet: ৳{completedTurnover.toFixed(2)}</span>
+                  <span>Target: ৳{requiredTurnover.toFixed(2)}</span>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Full-width Withdraw Pill Button */}
           <button
             type="button"
             onClick={handleWithdraw}
-            className={`w-full min-h-[46px] rounded-full text-[15px] font-semibold transition-all cursor-pointer ${
-              parsedAmount > 0
-                ? 'l7-cta-gradient text-white shadow-md active:scale-[0.99]'
-                : 'bg-[#1D254F] text-[#8E9BC7] border border-[#2C3B80]'
+            disabled={remainingTurnover > 0}
+            className={`w-full min-h-[46px] rounded-full text-[15px] font-semibold transition-all cursor-pointer disabled:cursor-not-allowed ${
+              remainingTurnover > 0
+                ? 'bg-[#1D254F] text-amber-300/80 border border-amber-500/30'
+                : parsedAmount > 0
+                  ? 'l7-cta-gradient text-white shadow-md active:scale-[0.99]'
+                  : 'bg-[#1D254F] text-[#8E9BC7] border border-[#2C3B80]'
             }`}
           >
-            Withdraw
+            {remainingTurnover > 0
+              ? `Turnover Locked (৳${remainingTurnover.toFixed(2)} left)`
+              : 'Withdraw'}
           </button>
         </div>
       </div>

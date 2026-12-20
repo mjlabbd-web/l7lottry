@@ -9,6 +9,8 @@ import { WinGoResultPopup } from '../components/WinGoResultPopup';
 import { usePlatform } from '../context/PlatformContext';
 import { apiRequest } from '../services/apiClient';
 import {
+  calculateWinGoNetPayout,
+  calculateWinGoWinFee,
   createInitialHistory,
   evaluateSelectionWin,
   getPeriodId,
@@ -72,12 +74,14 @@ export const WinGoPage: React.FC = () => {
     won: boolean;
     payout: number;
     staked: number;
+    fee: number;
     result: WinGoResult | null;
   }>({
     open: false,
     won: false,
     payout: 0,
     staked: 0,
+    fee: 0,
     result: null,
   });
 
@@ -135,9 +139,12 @@ export const WinGoPage: React.FC = () => {
               [mode]: [result, ...prev[mode].filter((r) => r.period !== result.period)].slice(0, 50),
             }));
 
+            let totalFee = 0;
             const settlement = settleBetsForPeriod(finishedPeriod, (bet) => {
               const mult = evaluateSelectionWin(bet.selection, result);
-              return mult > 0 ? Number((bet.amount * mult).toFixed(2)) : 0;
+              if (mult <= 0) return 0;
+              totalFee += calculateWinGoWinFee(bet.amount, mult);
+              return calculateWinGoNetPayout(bet.amount, mult);
             });
             if (settlement.hadBets) {
               setResultPopup({
@@ -145,6 +152,7 @@ export const WinGoPage: React.FC = () => {
                 won: settlement.won,
                 payout: settlement.totalPayout,
                 staked: settlement.totalStaked,
+                fee: Number(totalFee.toFixed(2)),
                 result,
               });
             }
@@ -656,6 +664,7 @@ export const WinGoPage: React.FC = () => {
         won={resultPopup.won}
         payout={resultPopup.payout}
         staked={resultPopup.staked}
+        fee={resultPopup.fee}
         modeLabel={MODE_LABELS[mode]}
         result={resultPopup.result}
         onClose={() => setResultPopup((prev) => ({ ...prev, open: false }))}

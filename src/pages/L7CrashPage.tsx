@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { GameLaunchLoader } from '../components/GameLaunchLoader';
 import { ModalSheet } from '../components/ModalSheet';
 import { usePlatform } from '../context/PlatformContext';
 import { crashAudio } from '../services/crashAudioService';
@@ -68,6 +69,7 @@ export const L7CrashPage: React.FC = () => {
     clearCrashAwayOutcome,
   } = usePlatform();
 
+  const [isLaunching, setIsLaunching] = useState<boolean>(true);
   const [liveMultiplier, setLiveMultiplier] = useState<number>(1.0);
   const [liveWaitProgress, setLiveWaitProgress] = useState<number>(100);
   const [historyExpanded, setHistoryExpanded] = useState(false);
@@ -98,10 +100,9 @@ export const L7CrashPage: React.FC = () => {
     crashAudio.setEnabled(crashSoundEnabled);
   }, [crashSoundEnabled]);
 
-  // Mark page mounted/unmounted so background timer runs only while away & music plays inside game
+  // Mark page mounted/unmounted so background timer runs only while away & music plays inside game after launch
   useEffect(() => {
     setCrashPageMounted(true);
-    crashAudio.setMounted(true);
 
     const handleUnlock = () => {
       crashAudio.unlock();
@@ -116,6 +117,10 @@ export const L7CrashPage: React.FC = () => {
       setCrashPageMounted(false);
     };
   }, [setCrashPageMounted]);
+
+  useEffect(() => {
+    crashAudio.setMounted(!isLaunching);
+  }, [isLaunching]);
 
   // Play Spribe-style takeoff and crash sound cues on phase transitions
   useEffect(() => {
@@ -624,6 +629,13 @@ export const L7CrashPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#0E0F12] text-white pb-20 flex flex-col">
+      {isLaunching && (
+        <GameLaunchLoader
+          variant="spribe"
+          durationMs={2600}
+          onComplete={() => setIsLaunching(false)}
+        />
+      )}
       {/* Top App Bar */}
       <header className="sticky top-0 z-30 bg-[#1B1C20] border-b border-white/10">
         <div className="max-w-2xl mx-auto h-[50px] px-3 flex items-center justify-between">

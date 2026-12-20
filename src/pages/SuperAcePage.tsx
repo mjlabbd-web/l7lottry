@@ -14,6 +14,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { GameLaunchLoader } from '../components/GameLaunchLoader';
 import { ModalSheet } from '../components/ModalSheet';
 import { SuperAceCardTile } from '../components/SuperAceCards';
 import { usePlatform } from '../context/PlatformContext';
@@ -62,6 +63,7 @@ export const SuperAcePage: React.FC = () => {
     showToast,
   } = usePlatform();
 
+  const [isLaunching, setIsLaunching] = useState<boolean>(true);
   const [board, setBoard] = useState<SuperAceCell[][]>(() => createShowcaseBoard());
   const [reelStrips] = useState<SuperAceCell[][]>(() =>
     Array.from({ length: 5 }, (_, col) =>
@@ -455,6 +457,13 @@ export const SuperAcePage: React.FC = () => {
       }}
     >
       <div className="w-full max-w-md min-h-screen flex flex-col justify-between relative overflow-hidden shadow-2xl">
+        {isLaunching && (
+          <GameLaunchLoader
+            variant="jili"
+            durationMs={2600}
+            onComplete={() => setIsLaunching(false)}
+          />
+        )}
         {/* Tiled Subtle Suit Watermark + Electric Blue Side Beams + Crimson Wing Under-glow matching Reference Image */}
         <div
           className="pointer-events-none absolute inset-x-0 top-0 h-56 opacity-25"

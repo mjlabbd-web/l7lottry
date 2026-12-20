@@ -7,6 +7,7 @@ interface WinGoResultPopupProps {
   won: boolean;
   payout: number;
   staked?: number;
+  fee?: number;
   modeLabel: string;
   result: WinGoResult | null;
   onClose: () => void;
@@ -16,6 +17,7 @@ export const WinGoResultPopup: React.FC<WinGoResultPopupProps> = ({
   open,
   won,
   payout,
+  fee = 0,
   modeLabel,
   result,
   onClose,
@@ -282,6 +284,11 @@ export const WinGoResultPopup: React.FC<WinGoResultPopupProps> = ({
                   >
                     ৳{formattedPayout}
                   </div>
+                  {fee > 0 && (
+                    <div className="text-[10px] font-semibold text-[#A16207] mt-0.5">
+                      After 2% charge (-৳{fee.toFixed(2)})
+                    </div>
+                  )}
                 </>
               ) : (
                 <div

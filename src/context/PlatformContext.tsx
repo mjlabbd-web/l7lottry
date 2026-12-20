@@ -20,6 +20,21 @@ import {
   generateCrashPoint,
   generateRoundSimPlayers,
 } from '../services/crashService';
+import {
+  calculateWinGoNetPayout,
+  calculateWinGoWinFee,
+  evaluateSelectionWin,
+  getPeriodId,
+} from '../services/gameService';
+import {
+  LotteryDrawResult,
+  LotteryGameType,
+  LotteryInterval,
+  evaluateLotterySelectionPayout,
+  formatUsdFromBdt,
+  getLotteryPeriodId,
+  parseLotterySelection,
+} from '../services/lotteryGamesService';
 import { INITIAL_GAME_WALLETS } from '../services/paymentService';
 import {
   PublicSitePayload,
@@ -134,6 +149,14 @@ interface PlatformContextValue {
   simulateDeposit: (amount: number, method: string, channel: string) => void;
   simulateWithdraw: (amount: number, method: string, account: string) => { ok: boolean; error?: string };
   placeDemoBet: (bet: Omit<DemoBet, 'id' | 'status' | 'payout'>) => { ok: boolean; error?: string };
+  placeLotteryBet: (bet: {
+    game: LotteryGameType;
+    mode: LotteryInterval;
+    period: string;
+    selection: string;
+    multiplier: number;
+    amount: number;
+  }) => { ok: boolean; error?: string };
   placeCrashBet: (amount: number, roundLabel: string) => { ok: boolean; error?: string };
   refundCrashBet: (amount: number, roundLabel: string) => void;
   settleCrashCashout: (payout: number, multiplier: number, roundLabel: string) => void;
@@ -171,6 +194,7 @@ interface PlatformContextValue {
   ) => { hadBets: boolean; won: boolean; totalPayout: number; totalStaked: number };
   transferAllToMain: () => void;
   claimDemoBonus: (amount: number, label: string) => boolean;
+  redeemGiftCode: (code: string) => Promise<{ ok: boolean; amount?: number; error?: string }>;
   refreshBalance: () => void;
   setBoundBkash: (num: string) => void;
   setBoundNagad: (num: string) => void;
@@ -550,31 +574,37 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       const received =
         method.toLowerCase().includes('usdt') ? Number((amount * 1.02).toFixed(2)) : undefined;
-      const credited = received ?? amount;
-      setHasDeposited(true);
-      hasDepositedRef.current = true;
-      setBalance((prev) => Number((prev + credited).toFixed(2)));
-      setTotalDepositAmount((prev) => prev + credited);
+      const tempId = makeOrderNo('RC');
       setTransactions((prev) => [
         {
-          id: makeOrderNo('RC'),
+          id: tempId,
           type: TransactionType.DEPOSIT,
           method,
           channel,
           amount,
           receivedAmount: received,
-          status: TransactionStatus.COMPLETED,
+          status: TransactionStatus.PENDING,
           timestamp: formatTxTimestamp(),
-          note: `${method} (${channel}) deposit`,
+          note: `${method} (${channel}) awaiting admin approval`,
         },
         ...prev,
       ]);
-      showToast(`Deposit ৳${credited.toFixed(2)} added to wallet!`, 'success');
-      void apiRequest<{ user?: DemoUser }>('/api/wallet/deposit', {
+      showToast('Deposit submitted! Waiting for admin approval.', 'info');
+      void apiRequest<{ user?: DemoUser; transaction?: TransactionRecord }>('/api/wallet/deposit', {
         method: 'POST',
         body: JSON.stringify({ amount, method, channel }),
       }).then((res) => {
-        if (res.ok && res.user) applyServerUserSnapshot(res.user);
+        if (res.ok) {
+          if (res.user) applyServerUserSnapshot(res.user);
+          if (res.transaction) {
+            setTransactions((prev) =>
+              prev.map((t) => (t.id === tempId ? res.transaction! : t))
+            );
+          }
+        } else {
+          setTransactions((prev) => prev.filter((t) => t.id !== tempId));
+          showToast(res.error || 'Deposit submission failed.', 'error');
+        }
       });
     },
     [applyServerUserSnapshot, showToast]
@@ -588,14 +618,22 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (amount <= 0 || Number.isNaN(amount)) {
         return { ok: false, error: 'Enter a valid withdrawal amount.' };
       }
+      const remTurnover = Number(userRef.current?.remainingTurnover ?? 0);
+      if (remTurnover > 0) {
+        return {
+          ok: false,
+          error: `Complete ৳${remTurnover.toFixed(2)} more betting turnover (2x required) before withdrawing.`,
+        };
+      }
       if (amount > balance) {
         return { ok: false, error: 'Insufficient withdrawable balance. Add funds via Deposit first.' };
       }
       setBalance((prev) => Number((prev - amount).toFixed(2)));
       setTotalWithdrawAmount((prev) => prev + amount);
+      const tempId = makeOrderNo('WD');
       setTransactions((prev) => [
         {
-          id: makeOrderNo('WD'),
+          id: tempId,
           type: TransactionType.WITHDRAW,
           method,
           channel: account,
@@ -612,11 +650,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         method: 'POST',
         body: JSON.stringify({ amount, method, account }),
       }).then((res) => {
-        if (res.ok && res.user) applyServerUserSnapshot(res.user);
+        if (res.ok && res.user) {
+          applyServerUserSnapshot(res.user);
+        } else if (!res.ok) {
+          showToast(res.error || 'Withdrawal rejected by server.', 'error');
+          void refreshSessionUser();
+        }
       });
       return { ok: true };
     },
-    [applyServerUserSnapshot, balance, showToast]
+    [applyServerUserSnapshot, balance, refreshSessionUser, showToast]
   );
 
   const placeDemoBet = useCallback(
@@ -672,6 +715,77 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...prev,
       ]);
       void apiRequest<{ user?: DemoUser }>('/api/bets/wingo', {
+        method: 'POST',
+        body: JSON.stringify(bet),
+      }).then((res) => {
+        if (res.ok && res.user) applyServerUserSnapshot(res.user);
+      });
+      return { ok: true };
+    },
+    [applyServerUserSnapshot, balance, hasDeposited, user]
+  );
+
+  const placeLotteryBet = useCallback(
+    (bet: {
+      game: LotteryGameType;
+      mode: LotteryInterval;
+      period: string;
+      selection: string;
+      multiplier: number;
+      amount: number;
+    }) => {
+      if (!siteSettingsRef.current.wingoEnabled) {
+        return { ok: false, error: 'Lottery games are temporarily paused by admin.' };
+      }
+      if (user?.isBanned) {
+        return { ok: false, error: 'Your account is banned.' };
+      }
+      if (!hasDeposited) {
+        return { ok: false, error: 'Please make a deposit first before placing any bet.' };
+      }
+      if (bet.amount <= 0 || bet.amount > balance) {
+        return { ok: false, error: 'Insufficient wallet balance. Use Deposit to add funds.' };
+      }
+      setBalance((prev) => Number((prev - bet.amount).toFixed(2)));
+      if (user) {
+        const nextUser = { ...user, exp: user.exp + Math.round(bet.amount * 10) };
+        setUser(nextUser);
+        updateDemoUserProfile(nextUser);
+      }
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const formattedTs = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(
+        now.getHours()
+      )}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      const newBet: DemoBet = {
+        id: `BET-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+        mode: bet.mode as DemoBet['mode'],
+        period: bet.period,
+        selection: bet.selection,
+        multiplier: bet.multiplier,
+        amount: bet.amount,
+        status: 'Pending',
+        payout: 0,
+        timestamp: formattedTs,
+      };
+      setBets((prev) => {
+        const next = [newBet, ...prev];
+        betsRef.current = next;
+        return next;
+      });
+      setTransactions((prev) => [
+        {
+          id: `PLY-${Math.floor(100000 + Math.random() * 899999)}`,
+          type: TransactionType.BET,
+          method: `${bet.game.toUpperCase()} ${bet.mode}`,
+          amount: bet.amount,
+          status: TransactionStatus.COMPLETED,
+          timestamp: formattedTs,
+          note: `Entry on ${bet.selection} (x${bet.multiplier})`,
+        },
+        ...prev,
+      ]);
+      void apiRequest<{ user?: DemoUser }>('/api/bets/lottery', {
         method: 'POST',
         body: JSON.stringify(bet),
       }).then((res) => {
@@ -1399,6 +1513,104 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     []
   );
 
+  // Global background WinGo + K3 + 5D + TrxWinGo settlement watcher (settles even after user clicks Back!)
+  const settlingPeriodsRef = React.useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const pending = betsRef.current.filter((b) => b.status === 'Pending');
+      if (pending.length === 0) return;
+
+      const seen = new Set<string>();
+      for (const bet of pending) {
+        const parsed = parseLotterySelection(bet.selection);
+        if (parsed.game) {
+          const gameId = parsed.game;
+          const lotMode = (['1m', '3m', '5m', '10m'].includes(bet.mode) ? bet.mode : '1m') as LotteryInterval;
+          const currentPeriod = getLotteryPeriodId(gameId, lotMode);
+          if (bet.period >= currentPeriod) continue;
+          const key = `${gameId}:${lotMode}:${bet.period}`;
+          if (seen.has(key) || settlingPeriodsRef.current.has(key)) continue;
+          seen.add(key);
+          settlingPeriodsRef.current.add(key);
+
+          void apiRequest<{ result?: LotteryDrawResult }>(
+            `/api/lottery/result?game=${encodeURIComponent(gameId)}&mode=${encodeURIComponent(lotMode)}&period=${encodeURIComponent(bet.period)}`,
+            { authScope: 'none' }
+          )
+            .then((res) => {
+              if (!res.ok || !res.result) return;
+              const result = res.result;
+              let totalFee = 0;
+              const settled = settleBetsForPeriod(bet.period, (b) => {
+                if (!b.selection.startsWith(`${gameId.toUpperCase()}:`)) return 0;
+                const evalRes = evaluateLotterySelectionPayout(b.selection, b.amount, result);
+                totalFee += evalRes.fee;
+                return evalRes.payout;
+              });
+              if (settled.hadBets) {
+                if (settled.won) {
+                  showToast(
+                    `${gameId.toUpperCase()} ${lotMode} — Won +${formatUsdFromBdt(settled.totalPayout)} (2% fee -৳${totalFee.toFixed(2)})!`,
+                    'success'
+                  );
+                } else {
+                  showToast(`${gameId.toUpperCase()} ${lotMode} — Result settled.`, 'info');
+                }
+                void refreshSessionUser();
+              }
+            })
+            .finally(() => {
+              settlingPeriodsRef.current.delete(key);
+            });
+          continue;
+        }
+
+        const winMode = (['30s', '1m', '3m', '5m'].includes(bet.mode) ? bet.mode : '30s') as WinGoMode;
+        const currentPeriod = getPeriodId(winMode);
+        if (bet.period >= currentPeriod) continue;
+        const key = `${winMode}:${bet.period}`;
+        if (seen.has(key) || settlingPeriodsRef.current.has(key)) continue;
+        seen.add(key);
+        settlingPeriodsRef.current.add(key);
+
+        void apiRequest<{ result?: WinGoResult }>(
+          `/api/wingo/result?mode=${encodeURIComponent(winMode)}&period=${encodeURIComponent(bet.period)}`,
+          { authScope: 'none' }
+        )
+          .then((res) => {
+            if (!res.ok || !res.result) return;
+            const result = res.result;
+            let totalFee = 0;
+            const settled = settleBetsForPeriod(bet.period, (b) => {
+              const mult = evaluateSelectionWin(b.selection, result);
+              if (mult <= 0) return 0;
+              totalFee += calculateWinGoWinFee(b.amount, mult);
+              return calculateWinGoNetPayout(b.amount, mult);
+            });
+            if (settled.hadBets) {
+              if (settled.won) {
+                const feeNote = totalFee > 0 ? ` (2% fee -৳${totalFee.toFixed(2)})` : '';
+                showToast(
+                  `WinGo ${winMode} #${result.number} (${result.size}) — Won +৳${settled.totalPayout.toFixed(2)}${feeNote}!`,
+                  'success'
+                );
+              } else {
+                showToast(
+                  `WinGo ${winMode} #${result.number} (${result.size}) — Result settled.`,
+                  'info'
+                );
+              }
+              void refreshSessionUser();
+            }
+          })
+          .finally(() => {
+            settlingPeriodsRef.current.delete(key);
+          });
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [refreshSessionUser, settleBetsForPeriod, showToast]);
+
   const transferAllToMain = useCallback(() => {
     const sum = gameWallets.reduce((acc, g) => acc + g.balance, 0);
     setGameWallets((prev) => prev.map((g) => ({ ...g, balance: 0 })));
@@ -1433,6 +1645,37 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return true;
     },
     [hasDeposited, showToast]
+  );
+
+  const redeemGiftCode = useCallback(
+    async (rawCode: string): Promise<{ ok: boolean; amount?: number; error?: string }> => {
+      const code = rawCode.trim().toUpperCase();
+      if (!code) return { ok: false, error: 'Please enter a gift code.' };
+      const res = await apiRequest<{
+        amount?: number;
+        user?: DemoUser;
+        transaction?: TransactionRecord;
+      }>('/api/wallet/gift/redeem', {
+        method: 'POST',
+        body: JSON.stringify({ code }),
+      });
+      if (!res.ok) {
+        return { ok: false, error: res.error || 'Failed to redeem gift code.' };
+      }
+      const reward = Number(res.amount ?? 0);
+      if (res.user) applyServerUserSnapshot(res.user);
+      if (res.transaction) {
+        setTransactions((prev) => [res.transaction!, ...prev]);
+      }
+      setTodayBonus((prev) => Number((prev + reward).toFixed(2)));
+      setTotalBonus((prev) => Number((prev + reward).toFixed(2)));
+      showToast(
+        `Gift Code applied! +৳${reward.toFixed(2)} added (2x turnover: ৳${(reward * 2).toFixed(2)}).`,
+        'success'
+      );
+      return { ok: true, amount: reward };
+    },
+    [applyServerUserSnapshot, showToast]
   );
 
   const refreshBalance = useCallback(() => {
@@ -1477,6 +1720,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         simulateDeposit,
         simulateWithdraw,
         placeDemoBet,
+        placeLotteryBet,
         placeCrashBet,
         refundCrashBet,
         settleCrashCashout,
@@ -1502,6 +1746,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         settleBetsForPeriod,
         transferAllToMain,
         claimDemoBonus,
+        redeemGiftCode,
         refreshBalance,
         setBoundBkash,
         setBoundNagad,

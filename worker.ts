@@ -1,4 +1,15 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import {
+  LOTTERY_GAMES,
+  LOTTERY_INTERVAL_LIST,
+  type LotteryGameType,
+  type LotteryInterval,
+  type LotteryOverrideEntry,
+  type LotteryOverridesMap,
+  type ServerLotteryDraw,
+  evaluateServerLotterySettlement,
+  generateHardLotteryDraw,
+} from './lotteryEngine.ts';
 
 // =====================================================================
 // Cloudflare Workers Full-Stack API Entry (Supabase-Backed)
@@ -334,6 +345,68 @@ function sanitizeSafeUrl(raw: string, fallback = '/'): string {
   }
 }
 
+function getClientIpW(req: Request): string {
+  const cfIp = req.headers.get('cf-connecting-ip');
+  if (cfIp && cfIp.trim()) return cfIp.trim().slice(0, 64);
+  const xff = req.headers.get('x-forwarded-for');
+  if (xff && xff.trim()) {
+    const first = xff.split(',')[0].trim();
+    if (first) return first.slice(0, 64);
+  }
+  return 'unknown';
+}
+
+function isLoopbackIpW(ip: string): boolean {
+  const clean = ip.toLowerCase();
+  return (
+    clean === '127.0.0.1' ||
+    clean === '::1' ||
+    clean === '::ffff:127.0.0.1' ||
+    clean === 'localhost' ||
+    clean === 'unknown'
+  );
+}
+
+function getDeviceIdW(req: Request): string {
+  const raw = req.headers.get('x-device-id') || '';
+  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  return cleaned.length >= 6 ? cleaned : '';
+}
+
+const workerRateBuckets = new Map<string, number[]>();
+function checkRateLimitW(ip: string, bucket: string, maxRequests: number, windowMs: number): boolean {
+  const key = `${bucket}:${ip}`;
+  const now = Date.now();
+  const prev = (workerRateBuckets.get(key) || []).filter((t) => now - t < windowMs);
+  if (prev.length >= maxRequests) {
+    workerRateBuckets.set(key, prev);
+    return false;
+  }
+  prev.push(now);
+  workerRateBuckets.set(key, prev);
+  if (workerRateBuckets.size > 3000) {
+    for (const [k, arr] of workerRateBuckets.entries()) {
+      const kept = arr.filter((t) => now - t < windowMs);
+      if (kept.length === 0) workerRateBuckets.delete(k);
+    }
+  }
+  return true;
+}
+
+interface IpRegistryEntry {
+  ip: string;
+  deviceId: string;
+  createdAt: string;
+  lastSeenAt: string;
+}
+
+interface ActiveStakeEntry {
+  openStake: number;
+  winBudget: number;
+  lastBet: number;
+  updatedAt: number;
+}
+
 function json(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -341,6 +414,7 @@ function json(data: unknown, status = 200, extraHeaders?: Record<string, string>
       'Content-Type': 'application/json',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
+      'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
       ...(extraHeaders || {}),
     },
   });
@@ -361,7 +435,65 @@ function makeOrderNo(prefix: string): string {
   return `${prefix}${Date.now()}${100 + safeRandomInt(900)}`;
 }
 
-function toSafeUser(u: UserRow) {
+interface GiftCodeRecord {
+  id: string;
+  code: string;
+  amount: number;
+  maxUses: number;
+  usedBy: string[];
+  active: boolean;
+  note?: string;
+  createdAt: string;
+}
+
+interface UserTurnoverEntry {
+  required: number;
+  completed: number;
+}
+
+async function getTurnoverMap(supa: SupabaseClient): Promise<Record<string, UserTurnoverEntry>> {
+  return getStateKey<Record<string, UserTurnoverEntry>>(supa, 'user_turnover', {});
+}
+
+function calcTurnover(map: Record<string, UserTurnoverEntry>, userId: string) {
+  const e = map[userId] || { required: 0, completed: 0 };
+  const required = Number(Number(e.required || 0).toFixed(2));
+  const completed = Number(Number(e.completed || 0).toFixed(2));
+  const remaining = Math.max(0, Number((required - completed).toFixed(2)));
+  return { required, completed, remaining };
+}
+
+async function addRequiredTurnoverW(supa: SupabaseClient, userId: string, baseAmount: number) {
+  const map = await getTurnoverMap(supa);
+  const prev = map[userId] || { required: 0, completed: 0 };
+  map[userId] = {
+    required: Number((Number(prev.required || 0) + baseAmount * 2).toFixed(2)),
+    completed: Number(Number(prev.completed || 0).toFixed(2)),
+  };
+  await setStateKey(supa, 'user_turnover', map);
+  return calcTurnover(map, userId);
+}
+
+async function addCompletedTurnoverW(supa: SupabaseClient, userId: string, betAmount: number) {
+  const map = await getTurnoverMap(supa);
+  const prev = map[userId] || { required: 0, completed: 0 };
+  map[userId] = {
+    required: Number(Number(prev.required || 0).toFixed(2)),
+    completed: Math.max(0, Number((Number(prev.completed || 0) + betAmount).toFixed(2))),
+  };
+  await setStateKey(supa, 'user_turnover', map);
+  return calcTurnover(map, userId);
+}
+
+async function bumpAdminTick(supa: SupabaseClient) {
+  await supa.from('l7_platform_state').upsert({
+    key: 'admin_tick',
+    value: { at: Date.now() },
+    updated_at: new Date().toISOString(),
+  });
+}
+
+function toSafeUser(u: UserRow, turnover?: { required: number; completed: number; remaining: number }) {
   return {
     id: u.id,
     username: u.username,
@@ -378,6 +510,13 @@ function toSafeUser(u: UserRow) {
     banReason: u.ban_reason,
     lastLoginAt: u.last_login_at,
     createdAt: u.created_at,
+    ...(turnover
+      ? {
+          requiredTurnover: turnover.required,
+          completedTurnover: turnover.completed,
+          remainingTurnover: turnover.remaining,
+        }
+      : {}),
   };
 }
 
@@ -408,6 +547,18 @@ function evaluateSelectionWin(selection: string, num: number, size: 'Big' | 'Sma
   if (selection === 'Small') return size === 'Small' ? 2 : 0;
   const n = Number(selection);
   return !Number.isNaN(n) && n === num ? 9 : 0;
+}
+
+const WINGO_WIN_FEE_RATE = 0.02;
+
+function calculateWinGoWinFee(amount: number, mult: number): number {
+  if (mult <= 0 || amount <= 0) return 0;
+  return Number((amount * mult * WINGO_WIN_FEE_RATE).toFixed(2));
+}
+
+function calculateWinGoNetPayout(amount: number, mult: number): number {
+  if (mult <= 0 || amount <= 0) return 0;
+  return Number((amount * mult * (1 - WINGO_WIN_FEE_RATE)).toFixed(2));
 }
 
 // =====================================================================
@@ -634,7 +785,7 @@ export default {
             let payout = 0;
             for (const b of pendingBets) {
               const mult = evaluateSelectionWin(String(b.selection), n, cSize, cColors);
-              if (mult > 0) payout += Number(b.amount) * mult;
+              if (mult > 0) payout += calculateWinGoNetPayout(Number(b.amount), mult);
             }
             scored.push({ num: n, payout: Number(payout.toFixed(2)) });
           }
@@ -667,7 +818,8 @@ export default {
         if (pendingBets && pendingBets.length > 0) {
           for (const b of pendingBets) {
             const mult = evaluateSelectionWin(String(b.selection), num, size, colors);
-            const payout = mult > 0 ? Number((Number(b.amount) * mult).toFixed(2)) : 0;
+            const fee = calculateWinGoWinFee(Number(b.amount), mult);
+            const payout = calculateWinGoNetPayout(Number(b.amount), mult);
             await supa
               .from('l7_bets')
               .update({ status: payout > 0 ? 'Won' : 'Lost', payout })
@@ -692,7 +844,7 @@ export default {
                 method: `WinGo ${mode}`,
                 amount: payout,
                 status: 'Completed',
-                note: `WinGo ${mode} payout for period ${period} (Result #${num})`,
+                note: `WinGo ${mode} payout for period ${period} (Result #${num}, 2% charge: -৳${fee.toFixed(2)})`,
               });
             }
           }
@@ -722,6 +874,114 @@ export default {
       });
     }
 
+    // ---- Authoritative K3 / 5D / TrxWinGo Draw Result ----
+    if (pathname === '/api/lottery/result' && request.method === 'GET') {
+      const game = (url.searchParams.get('game') || '') as LotteryGameType;
+      const mode = (url.searchParams.get('mode') || '1m') as LotteryInterval;
+      const period = (url.searchParams.get('period') || '').trim();
+      if (!LOTTERY_GAMES.includes(game) || !LOTTERY_INTERVAL_LIST.includes(mode) || !/^\d{10,24}$/.test(period)) {
+        return json({ ok: false, error: 'Invalid game, mode, or period' }, 400);
+      }
+      const key = `${game}:${mode}:${period}`;
+      if (supa) {
+        const cached = await getStateKey<Record<string, ServerLotteryDraw>>(supa, 'lottery_results', {});
+        if (cached[key]) {
+          return json({ ok: true, result: cached[key] });
+        }
+        const prefix = `${game.toUpperCase()}:`;
+        const { data: pendingBets } = await supa
+          .from('l7_bets')
+          .select('*')
+          .eq('period', period)
+          .eq('status', 'Pending')
+          .ilike('selection', `${prefix}%`);
+
+        const overridesMap = await getStateKey<LotteryOverridesMap>(supa, 'lottery_overrides', {});
+        const overrideKey = `${game}:${mode}`;
+        let forcedOverride: LotteryOverrideEntry | null = null;
+        if (overridesMap[overrideKey]) {
+          forcedOverride = overridesMap[overrideKey];
+          delete overridesMap[overrideKey];
+          await setStateKey(supa, 'lottery_overrides', overridesMap);
+        }
+
+        let forcedTrx: number | null = null;
+        if (!forcedOverride && game === 'trx' && (mode === '1m' || mode === '3m' || mode === '5m')) {
+          const overrides = await getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(
+            supa,
+            'wingo_overrides',
+            {}
+          );
+          const ov = overrides[mode];
+          if (ov && (!ov.period || ov.period === period)) {
+            forcedTrx = Math.max(0, Math.min(9, Math.floor(ov.number)));
+            delete overrides[mode];
+            await setStateKey(supa, 'wingo_overrides', overrides);
+          }
+        }
+
+        const draw = generateHardLotteryDraw(
+          game,
+          mode,
+          period,
+          (pendingBets || []).map((b) => ({
+            selection: String(b.selection),
+            amount: Number(b.amount),
+          })),
+          safeRandomInt,
+          forcedTrx,
+          forcedOverride
+        );
+
+        const nextCache: Record<string, ServerLotteryDraw> = { ...cached, [key]: draw };
+        const cacheKeys = Object.keys(nextCache);
+        if (cacheKeys.length > 220) {
+          for (const old of cacheKeys.slice(0, cacheKeys.length - 180)) delete nextCache[old];
+        }
+        await setStateKey(supa, 'lottery_results', nextCache);
+
+        if (pendingBets && pendingBets.length > 0) {
+          for (const b of pendingBets) {
+            const { payout, fee } = evaluateServerLotterySettlement(
+              draw,
+              String(b.selection),
+              Number(b.amount)
+            );
+            await supa
+              .from('l7_bets')
+              .update({ status: payout > 0 ? 'Won' : 'Lost', payout })
+              .eq('id', b.id);
+            if (payout > 0) {
+              const { data: uRow } = await supa
+                .from('l7_users')
+                .select('balance')
+                .eq('id', b.user_id)
+                .maybeSingle();
+              if (uRow) {
+                await supa
+                  .from('l7_users')
+                  .update({ balance: Number((Number(uRow.balance) + payout).toFixed(2)) })
+                  .eq('id', b.user_id);
+              }
+              await supa.from('l7_transactions').insert({
+                id: makeOrderNo('WIN'),
+                user_id: b.user_id,
+                type: 'Game Win',
+                method: `${game.toUpperCase()} ${mode}`,
+                amount: payout,
+                status: 'Completed',
+                note: `${game.toUpperCase()} ${mode} payout for period ${period} (2% charge: -৳${fee.toFixed(2)})`,
+              });
+            }
+          }
+          await bumpAdminTick(supa);
+        }
+        return json({ ok: true, result: draw });
+      }
+      const fallback = generateHardLotteryDraw(game, mode, period, [], safeRandomInt, null);
+      return json({ ok: true, result: fallback });
+    }
+
     // ---- Crash Next Target ----
     if (pathname === '/api/crash/next-target' && request.method === 'POST') {
       if (!supa) return json({ ok: true, forcedCrashPoint: null, hardMode: true });
@@ -748,13 +1008,14 @@ export default {
       if (!auth || !supa) {
         return json({ ok: true, user: null, transactions: [], bets: [] });
       }
-      const [txRes, betRes] = await Promise.all([
+      const [txRes, betRes, turnoverMap] = await Promise.all([
         supa.from('l7_transactions').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
         supa.from('l7_bets').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
+        getTurnoverMap(supa),
       ]);
       return json({
         ok: true,
-        user: toSafeUser(auth.user),
+        user: toSafeUser(auth.user, calcTurnover(turnoverMap, auth.user.id)),
         impersonatedByAdmin: Boolean(auth.session.impersonatedByAdmin),
         transactions: (txRes.data || []).map((t) => ({
           id: t.id,
@@ -783,6 +1044,11 @@ export default {
     }
 
     if (pathname === '/api/auth/register' && request.method === 'POST') {
+      const clientIp = getClientIpW(request);
+      const deviceId = getDeviceIdW(request);
+      if (!checkRateLimitW(clientIp, 'register', 6, 10 * 60 * 1000)) {
+        return json({ ok: false, error: 'Too many registration attempts. Try again later.' }, 429);
+      }
       if (!supa) return json({ ok: false, error: 'Database not configured. Add Supabase env vars.' }, 503);
       const siteRaw = await getStateKey<Partial<SiteSettings>>(supa, 'site_settings', {});
       const site = { ...createDefaultSite(), ...siteRaw };
@@ -811,6 +1077,15 @@ export default {
         return json({ ok: false, error: 'This phone number is already registered.' }, 409);
       }
 
+      const ipRegistry = await getStateKey<Record<string, IpRegistryEntry>>(supa, 'ip_registry', {});
+      const existingEntries = Object.values(ipRegistry);
+      if (deviceId && deviceId !== 'dev_fallback' && existingEntries.some((e) => e.deviceId === deviceId)) {
+        return json({ ok: false, error: 'Only one account is allowed per device.' }, 403);
+      }
+      if (!isLoopbackIpW(clientIp) && existingEntries.some((e) => e.ip === clientIp)) {
+        return json({ ok: false, error: 'Only one account is allowed per IP address.' }, 403);
+      }
+
       const id = String(100000 + safeRandomInt(900000));
       const nowIso = new Date().toISOString();
       const newUser: UserRow = {
@@ -835,6 +1110,15 @@ export default {
       const { error } = await supa.from('l7_users').insert(newUser);
       if (error) return json({ ok: false, error: error.message }, 500);
 
+      ipRegistry[id] = {
+        ip: clientIp,
+        deviceId: deviceId || 'unknown',
+        createdAt: nowIso,
+        lastSeenAt: nowIso,
+      };
+      await setStateKey(supa, 'ip_registry', ipRegistry);
+      await bumpAdminTick(supa);
+
       const token = await signToken(env, { sub: newUser.id, role: 'user' });
       return json(
         { ok: true, user: toSafeUser(newUser), token },
@@ -844,6 +1128,11 @@ export default {
     }
 
     if (pathname === '/api/auth/login' && request.method === 'POST') {
+      const clientIp = getClientIpW(request);
+      const deviceId = getDeviceIdW(request);
+      if (!checkRateLimitW(clientIp, 'user_login', 12, 10 * 60 * 1000)) {
+        return json({ ok: false, error: 'Too many login attempts. Please wait a few minutes.' }, 429);
+      }
       if (!supa) return json({ ok: false, error: 'Database not configured. Add Supabase env vars.' }, 503);
       const body = await readJson(request);
       const phone = String(body.phone || '').replace(/\s+/g, '');
@@ -867,6 +1156,16 @@ export default {
 
       const nowIso = new Date().toISOString();
       await supa.from('l7_users').update({ last_login_at: nowIso }).eq('id', user.id);
+
+      const ipRegistry = await getStateKey<Record<string, IpRegistryEntry>>(supa, 'ip_registry', {});
+      const prevReg = ipRegistry[user.id];
+      ipRegistry[user.id] = {
+        ip: prevReg?.ip && !isLoopbackIpW(prevReg.ip) ? prevReg.ip : clientIp,
+        deviceId: prevReg?.deviceId && prevReg.deviceId !== 'unknown' ? prevReg.deviceId : deviceId || 'unknown',
+        createdAt: prevReg?.createdAt || String(user.created_at || nowIso),
+        lastSeenAt: nowIso,
+      };
+      await setStateKey(supa, 'ip_registry', ipRegistry);
 
       const [txRes, betRes] = await Promise.all([
         supa.from('l7_transactions').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(100),
@@ -931,36 +1230,42 @@ export default {
         if (!site.depositsEnabled) return json({ ok: false, error: 'Deposits are paused by admin.' }, 403);
         const amount = Number(body.amount);
         const method = String(body.method || 'bKash').slice(0, 40);
-        const channel = String(body.channel || 'Official').slice(0, 60);
+        const channel = String(body.channel || 'Official').slice(0, 90);
         if (!Number.isFinite(amount) || amount <= 0 || amount > 5_000_000) {
           return json({ ok: false, error: 'Invalid deposit amount.' }, 400);
         }
         const received = method.toLowerCase().includes('usdt') ? Number((amount * 1.02).toFixed(2)) : null;
-        const credited = received ?? amount;
-        const nextBalance = Number((Number(user.balance) + credited).toFixed(2));
-        const nextDeposit = Number((Number(user.total_deposit) + credited).toFixed(2));
 
-        await supa
-          .from('l7_users')
-          .update({ balance: nextBalance, total_deposit: nextDeposit, has_deposited: true })
-          .eq('id', user.id);
-
+        // Pending until Admin approves in Admin Panel
         const txId = makeOrderNo('RC');
+        const note = `${method} (${channel}) awaiting admin approval`;
         await supa.from('l7_transactions').insert({
           id: txId,
           user_id: user.id,
           type: 'Deposit',
           method,
           channel,
-          amount,
+          amount: Number(amount.toFixed(2)),
           received_amount: received,
-          status: 'Completed',
-          note: `${method} (${channel}) deposit credited`,
+          status: 'Pending',
+          note,
         });
-
+        await bumpAdminTick(supa);
+        const turnoverMap = await getTurnoverMap(supa);
         return json({
           ok: true,
-          user: toSafeUser({ ...user, balance: nextBalance, total_deposit: nextDeposit, has_deposited: true }),
+          user: toSafeUser(user, calcTurnover(turnoverMap, user.id)),
+          transaction: {
+            id: txId,
+            type: 'Deposit',
+            method,
+            channel,
+            amount: Number(amount.toFixed(2)),
+            receivedAmount: received ?? undefined,
+            status: 'Pending',
+            timestamp: formatTs(),
+            note,
+          },
         });
       }
 
@@ -969,7 +1274,21 @@ export default {
         const amount = Number(body.amount);
         const method = String(body.method || 'bKash').slice(0, 40);
         const account = String(body.account || '').slice(0, 80);
-        if (!Number.isFinite(amount) || amount <= 0 || amount > Number(user.balance)) {
+        if (!Number.isFinite(amount) || amount <= 0) {
+          return json({ ok: false, error: 'Enter a valid withdrawal amount.' }, 400);
+        }
+        const turnoverMap = await getTurnoverMap(supa);
+        const t = calcTurnover(turnoverMap, user.id);
+        if (t.remaining > 0) {
+          return json(
+            {
+              ok: false,
+              error: `Complete ৳${t.remaining.toFixed(2)} more betting turnover (2x required) before withdrawing.`,
+            },
+            400
+          );
+        }
+        if (amount > Number(user.balance)) {
           return json({ ok: false, error: 'Insufficient wallet balance.' }, 400);
         }
         const nextBalance = Number((Number(user.balance) - amount).toFixed(2));
@@ -990,10 +1309,72 @@ export default {
           status: 'Pending',
           note: `${method} withdrawal to ${account}`,
         });
+        await bumpAdminTick(supa);
 
         return json({
           ok: true,
-          user: toSafeUser({ ...user, balance: nextBalance, total_withdraw: nextWithdraw }),
+          user: toSafeUser({ ...user, balance: nextBalance, total_withdraw: nextWithdraw }, t),
+        });
+      }
+
+      if (pathname === '/api/wallet/gift/redeem' && request.method === 'POST') {
+        const clientIp = getClientIpW(request);
+        if (!checkRateLimitW(clientIp, 'gift_redeem', 10, 5 * 60 * 1000)) {
+          return json({ ok: false, error: 'Too many gift code attempts. Please wait a few minutes.' }, 429);
+        }
+        const code = String(body.code || '').trim().toUpperCase();
+        if (!code) return json({ ok: false, error: 'Please enter a gift code.' }, 400);
+
+        const giftState = await getStateKey<{ codes?: GiftCodeRecord[] }>(supa, 'gift_codes', { codes: [] });
+        const codes = Array.isArray(giftState.codes) ? giftState.codes : [];
+        const gift = codes.find((g) => String(g.code).toUpperCase() === code);
+        if (!gift) return json({ ok: false, error: 'Invalid gift code.' }, 404);
+        if (!gift.active) return json({ ok: false, error: 'This gift code is currently disabled.' }, 400);
+        if ((gift.usedBy || []).includes(user.id)) {
+          return json({ ok: false, error: 'You have already redeemed this gift code.' }, 400);
+        }
+        if ((gift.usedBy || []).length >= Number(gift.maxUses || 1)) {
+          return json({ ok: false, error: 'This gift code has reached its maximum redemptions.' }, 400);
+        }
+
+        const { data: freshUser } = await supa.from('l7_users').select('*').eq('id', user.id).maybeSingle();
+        if (!freshUser) return json({ ok: false, error: 'Account not found.' }, 404);
+
+        gift.usedBy = [...(gift.usedBy || []), user.id];
+        await setStateKey(supa, 'gift_codes', { codes });
+
+        const reward = Number(Number(gift.amount).toFixed(2));
+        const nextBalance = Number((Number(freshUser.balance) + reward).toFixed(2));
+        await supa.from('l7_users').update({ balance: nextBalance }).eq('id', user.id);
+
+        const txId = makeOrderNo('GFT');
+        const note = `Gift code redeemed · 2x turnover (৳${(reward * 2).toFixed(2)}) added`;
+        await supa.from('l7_transactions').insert({
+          id: txId,
+          user_id: user.id,
+          type: 'Bonus',
+          method: `Gift Code (${gift.code})`,
+          amount: reward,
+          status: 'Completed',
+          note,
+        });
+
+        const t = await addRequiredTurnoverW(supa, user.id, reward);
+        await bumpAdminTick(supa);
+
+        return json({
+          ok: true,
+          amount: reward,
+          user: toSafeUser({ ...freshUser, balance: nextBalance }, t),
+          transaction: {
+            id: txId,
+            type: 'Bonus',
+            method: `Gift Code (${gift.code})`,
+            amount: reward,
+            status: 'Completed',
+            timestamp: formatTs(),
+            note,
+          },
         });
       }
 
@@ -1036,15 +1417,73 @@ export default {
           note: `Entry on ${selection} (x${multiplier}) · ${period}`,
         });
 
-        return json({ ok: true, user: toSafeUser({ ...user, balance: nextBalance, exp: nextExp }) });
+        const t = await addCompletedTurnoverW(supa, user.id, amount);
+        await bumpAdminTick(supa);
+        return json({ ok: true, user: toSafeUser({ ...user, balance: nextBalance, exp: nextExp }, t) });
+      }
+
+      if (pathname === '/api/bets/lottery' && request.method === 'POST') {
+        if (!site.wingoEnabled) return json({ ok: false, error: 'Lottery games are paused by admin.' }, 403);
+        if (!user.has_deposited) return json({ ok: false, error: 'Please deposit first.' }, 400);
+        const game = String(body.game || '') as LotteryGameType;
+        const mode = String(body.mode || '1m') as LotteryInterval;
+        const period = String(body.period || '').trim();
+        const selection = String(body.selection || '').slice(0, 40);
+        const multiplier = Math.max(1, Math.min(1000, Math.floor(Number(body.multiplier || 1))));
+        const amount = Number(body.amount);
+
+        if (
+          !LOTTERY_GAMES.includes(game) ||
+          !LOTTERY_INTERVAL_LIST.includes(mode) ||
+          !/^\d{10,24}$/.test(period) ||
+          !selection.startsWith(`${game.toUpperCase()}:`) ||
+          !Number.isFinite(amount) ||
+          amount <= 0 ||
+          amount > Number(user.balance)
+        ) {
+          return json({ ok: false, error: 'Invalid bet or insufficient balance.' }, 400);
+        }
+
+        const nextBalance = Number((Number(user.balance) - amount).toFixed(2));
+        const nextExp = Number(user.exp) + Math.round(amount * 10);
+        await supa.from('l7_users').update({ balance: nextBalance, exp: nextExp }).eq('id', user.id);
+
+        await supa.from('l7_bets').insert({
+          id: makeOrderNo('BET'),
+          user_id: user.id,
+          mode,
+          period,
+          selection,
+          multiplier,
+          amount,
+          status: 'Pending',
+          payout: 0,
+        });
+
+        await supa.from('l7_transactions').insert({
+          id: makeOrderNo('PLY'),
+          user_id: user.id,
+          type: 'Game Play',
+          method: `${game.toUpperCase()} ${mode}`,
+          amount,
+          status: 'Completed',
+          note: `Entry on ${selection} (x${multiplier}) · ${period}`,
+        });
+
+        const t = await addCompletedTurnoverW(supa, user.id, amount);
+        await bumpAdminTick(supa);
+        return json({ ok: true, user: toSafeUser({ ...user, balance: nextBalance, exp: nextExp }, t) });
       }
 
       if (pathname === '/api/bets/sync-tx' && request.method === 'POST') {
+        if (!user.has_deposited) {
+          return json({ ok: false, error: 'Please make a deposit before playing.' }, 403);
+        }
         const kind = String(body.kind || '');
         const amount = Number(body.amount);
         const method = String(body.method || 'Game').slice(0, 50);
         const note = String(body.note || '').slice(0, 140);
-        if (!['bet', 'win', 'refund'].includes(kind) || !Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
+        if (!['bet', 'win', 'refund'].includes(kind) || !Number.isFinite(amount) || amount <= 0 || amount > 100_000) {
           return json({ ok: false, error: 'Invalid payload.' }, 400);
         }
         const { data: freshUser, error: fetchErr } = await supa
@@ -1055,14 +1494,50 @@ export default {
         if (fetchErr || !freshUser) {
           return json({ ok: false, error: 'Account sync failed.' }, 500);
         }
+        const stakesMap = await getStateKey<Record<string, ActiveStakeEntry>>(supa, 'active_stakes', {});
+        const nowMs = Date.now();
+        const prevStake = stakesMap[user.id];
+        const stakeFresh = prevStake && nowMs - prevStake.updatedAt < 15 * 60 * 1000;
+        const openStake = stakeFresh ? Number(prevStake.openStake || 0) : 0;
+        const winBudget = stakeFresh ? Number(prevStake.winBudget || 0) : 0;
+        const lastBet = stakeFresh ? Number(prevStake.lastBet || 0) : 0;
+        const isCrash = method.toLowerCase().includes('crash');
+        const maxMultiplier = isCrash ? 50 : 20;
+
         let nextBalance = Number(freshUser.balance);
         let nextExp = Number(freshUser.exp);
         if (kind === 'bet') {
           if (amount > nextBalance) return json({ ok: false, error: 'Insufficient balance.' }, 400);
           nextBalance = Number((nextBalance - amount).toFixed(2));
           nextExp += Math.max(1, Math.round(amount * 10));
-        } else {
+          stakesMap[user.id] = {
+            openStake: Number((openStake + amount).toFixed(2)),
+            winBudget: Number(Math.min(200_000, winBudget + amount * maxMultiplier).toFixed(2)),
+            lastBet: Number(amount.toFixed(2)),
+            updatedAt: nowMs,
+          };
+        } else if (kind === 'refund') {
+          if (openStake <= 0 || amount > Number((openStake + 0.01).toFixed(2))) {
+            return json({ ok: false, error: 'No matching active bet to refund.' }, 400);
+          }
           nextBalance = Number((nextBalance + amount).toFixed(2));
+          stakesMap[user.id] = {
+            openStake: Math.max(0, Number((openStake - amount).toFixed(2))),
+            winBudget: Math.max(0, Number((winBudget - amount * maxMultiplier).toFixed(2))),
+            lastBet,
+            updatedAt: nowMs,
+          };
+        } else {
+          if (winBudget <= 0 || amount > Number((winBudget + 0.01).toFixed(2))) {
+            return json({ ok: false, error: 'Payout exceeds verified wager limit.' }, 400);
+          }
+          nextBalance = Number((nextBalance + amount).toFixed(2));
+          stakesMap[user.id] = {
+            openStake: Math.max(0, Number((openStake - Math.min(openStake, lastBet)).toFixed(2))),
+            winBudget: Math.max(0, Number((winBudget - amount).toFixed(2))),
+            lastBet: openStake > lastBet ? lastBet : 0,
+            updatedAt: nowMs,
+          };
         }
         const { error: updErr } = await supa
           .from('l7_users')
@@ -1083,12 +1558,15 @@ export default {
         if (txErr) {
           return json({ ok: false, error: 'Failed to record Supabase transaction.' }, 500);
         }
-        await supa.from('l7_platform_state').upsert({
-          key: 'admin_tick',
-          value: { at: Date.now() },
-          updated_at: new Date().toISOString(),
-        });
-        return json({ ok: true, user: toSafeUser({ ...freshUser, balance: nextBalance, exp: nextExp }) });
+        await setStateKey(supa, 'active_stakes', stakesMap);
+        const t =
+          kind === 'bet'
+            ? await addCompletedTurnoverW(supa, user.id, amount)
+            : kind === 'refund'
+              ? await addCompletedTurnoverW(supa, user.id, -amount)
+              : calcTurnover(await getTurnoverMap(supa), user.id);
+        await bumpAdminTick(supa);
+        return json({ ok: true, user: toSafeUser({ ...freshUser, balance: nextBalance, exp: nextExp }, t) });
       }
     }
 
@@ -1133,6 +1611,10 @@ export default {
     }
 
     if (pathname === '/api/admin/login' && request.method === 'POST') {
+      const clientIp = getClientIpW(request);
+      if (!checkRateLimitW(clientIp, 'admin_login', 8, 10 * 60 * 1000)) {
+        return json({ ok: false, error: 'Too many admin login attempts. Wait 10 minutes.' }, 429);
+      }
       const body = await readJson(request);
       const password = String(body.password || '');
       if (!password) return json({ ok: false, error: 'Enter admin password.' }, 400);
@@ -1175,17 +1657,21 @@ export default {
       const body = request.method === 'POST' ? await readJson(request) : {};
 
       if (pathname === '/api/admin/overview' && request.method === 'GET') {
-        const [usersRes, txRes, betRes, siteRaw, wingoOverrides, crashControl] = await Promise.all([
+        const [usersRes, txRes, betRes, siteRaw, wingoOverrides, lotteryOverrides, ipRegistry, crashControl, giftRaw, turnoverMap] = await Promise.all([
           supa.from('l7_users').select('*').order('created_at', { ascending: false }),
           supa.from('l7_transactions').select('*').order('created_at', { ascending: false }).limit(200),
           supa.from('l7_bets').select('*').order('created_at', { ascending: false }).limit(200),
           getStateKey<Partial<SiteSettings>>(supa, 'site_settings', {}),
           getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(supa, 'wingo_overrides', {}),
+          getStateKey<LotteryOverridesMap>(supa, 'lottery_overrides', {}),
+          getStateKey<Record<string, IpRegistryEntry>>(supa, 'ip_registry', {}),
           getStateKey<CrashAdminControl>(supa, 'crash_control', {
             nextCrashPoint: null,
             hardMode: true,
             updatedAt: new Date().toISOString(),
           }),
+          getStateKey<{ codes?: GiftCodeRecord[] }>(supa, 'gift_codes', { codes: [] }),
+          getTurnoverMap(supa),
         ]);
 
         const users = (usersRes.data || []) as UserRow[];
@@ -1206,8 +1692,18 @@ export default {
             pendingWithdrawCount: txs.filter(
               (t) => t.type === 'Withdraw' && String(t.status).toLowerCase().includes('pending')
             ).length,
+            pendingDepositCount: txs.filter(
+              (t) => t.type === 'Deposit' && String(t.status).toLowerCase().includes('pending')
+            ).length,
           },
-          users: users.map(toSafeUser),
+          users: users.map((u) => {
+            const reg = ipRegistry[u.id];
+            return {
+              ...toSafeUser(u, calcTurnover(turnoverMap, u.id)),
+              ip: reg?.ip || null,
+              deviceId: reg?.deviceId || null,
+            };
+          }),
           transactions: txs.map((t) => ({
             id: t.id,
             userId: t.user_id,
@@ -1217,6 +1713,7 @@ export default {
             method: t.method,
             channel: t.channel || undefined,
             amount: Number(t.amount),
+            receivedAmount: t.received_amount !== null ? Number(t.received_amount) : undefined,
             status: t.status,
             timestamp: formatTs(t.created_at),
             note: t.note || '',
@@ -1236,7 +1733,9 @@ export default {
           })),
           site: { ...createDefaultSite(), ...siteRaw },
           wingoOverrides,
+          lotteryOverrides,
           crashControl,
+          giftCodes: Array.isArray(giftRaw.codes) ? giftRaw.codes : [],
           storageMode: 'supabase',
           supabaseConfigured: true,
           supabaseUrlPresent: Boolean(supabaseUrl),
@@ -1271,6 +1770,49 @@ export default {
         }
         await setStateKey(supa, 'wingo_overrides', overrides);
         return json({ ok: true, wingoOverrides: overrides });
+      }
+
+      if (pathname === '/api/admin/lottery/override' && request.method === 'POST') {
+        const game = String(body.game || '') as LotteryGameType;
+        const mode = String(body.mode || '1m') as LotteryInterval;
+        if (!LOTTERY_GAMES.includes(game) || !LOTTERY_INTERVAL_LIST.includes(mode)) {
+          return json({ ok: false, error: 'Invalid lottery game or mode.' }, 400);
+        }
+        const overridesMap = await getStateKey<LotteryOverridesMap>(supa, 'lottery_overrides', {});
+        const key = `${game}:${mode}`;
+
+        if (body.clear === true) {
+          delete overridesMap[key];
+        } else if (game === 'k3') {
+          const dice = body.dice;
+          if (!Array.isArray(dice) || dice.length !== 3) {
+            return json({ ok: false, error: 'Provide exactly 3 dice values (1–6).' }, 400);
+          }
+          const parsed = dice.map((d) => Math.floor(Number(d))) as [number, number, number];
+          if (parsed.some((d) => !Number.isFinite(d) || d < 1 || d > 6)) {
+            return json({ ok: false, error: 'Each die must be between 1 and 6.' }, 400);
+          }
+          overridesMap[key] = { game, mode, dice: parsed, setAt: new Date().toISOString() };
+        } else if (game === '5d') {
+          const digits = body.digits;
+          if (!Array.isArray(digits) || digits.length !== 5) {
+            return json({ ok: false, error: 'Provide exactly 5 digits (0–9).' }, 400);
+          }
+          const parsed = digits.map((d) => Math.floor(Number(d))) as [number, number, number, number, number];
+          if (parsed.some((d) => !Number.isFinite(d) || d < 0 || d > 9)) {
+            return json({ ok: false, error: 'Each digit must be between 0 and 9.' }, 400);
+          }
+          overridesMap[key] = { game, mode, digits: parsed, setAt: new Date().toISOString() };
+        } else {
+          const num = Math.floor(Number(body.number));
+          if (!Number.isFinite(num) || num < 0 || num > 9) {
+            return json({ ok: false, error: 'TrxWinGo number must be between 0 and 9.' }, 400);
+          }
+          overridesMap[key] = { game, mode, number: num, setAt: new Date().toISOString() };
+        }
+        await setStateKey(supa, 'lottery_overrides', overridesMap);
+        await bumpAdminTick(supa);
+        return json({ ok: true, lotteryOverrides: overridesMap });
       }
 
       if (pathname === '/api/admin/crash/control' && request.method === 'POST') {
@@ -1458,8 +2000,31 @@ export default {
         }
         const { data: tx } = await supa.from('l7_transactions').select('*').eq('id', txId).maybeSingle();
         if (!tx) return json({ ok: false, error: 'Transaction not found.' }, 404);
+        if (tx.status === status) return json({ ok: true });
 
         await supa.from('l7_transactions').update({ status }).eq('id', txId);
+
+        // Approve pending Deposit -> credit balance immediately & add 2x turnover requirement
+        if (tx.type === 'Deposit' && tx.status === 'Pending' && status === 'Completed') {
+          const { data: owner } = await supa
+            .from('l7_users')
+            .select('balance, total_deposit')
+            .eq('id', tx.user_id)
+            .maybeSingle();
+          if (owner) {
+            const credited = Number((tx.received_amount !== null ? Number(tx.received_amount) : Number(tx.amount)).toFixed(2));
+            await supa
+              .from('l7_users')
+              .update({
+                balance: Number((Number(owner.balance) + credited).toFixed(2)),
+                total_deposit: Number((Number(owner.total_deposit) + credited).toFixed(2)),
+                has_deposited: true,
+              })
+              .eq('id', tx.user_id);
+            await addRequiredTurnoverW(supa, tx.user_id, credited);
+          }
+        }
+
         if (tx.type === 'Withdraw' && tx.status === 'Pending' && status === 'Rejected') {
           const { data: owner } = await supa
             .from('l7_users')
@@ -1476,7 +2041,69 @@ export default {
               .eq('id', tx.user_id);
           }
         }
+        await bumpAdminTick(supa);
         return json({ ok: true });
+      }
+
+      // ---- Admin Gift Code Management ----
+      if (pathname === '/api/admin/gift-codes' && request.method === 'GET') {
+        const giftState = await getStateKey<{ codes?: GiftCodeRecord[] }>(supa, 'gift_codes', { codes: [] });
+        return json({ ok: true, giftCodes: Array.isArray(giftState.codes) ? giftState.codes : [] });
+      }
+
+      if (pathname === '/api/admin/gift-codes' && request.method === 'POST') {
+        const amount = Number(body.amount);
+        const maxUses = Math.max(1, Math.min(10_000, Math.floor(Number(body.maxUses || 1))));
+        const note = String(body.note || '').slice(0, 120);
+        let code = String(body.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+        if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) {
+          return json({ ok: false, error: 'Enter a valid gift code amount.' }, 400);
+        }
+        if (!code) {
+          const bytes = new Uint8Array(4);
+          crypto.getRandomValues(bytes);
+          code = `L7${Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+        }
+        const giftState = await getStateKey<{ codes?: GiftCodeRecord[] }>(supa, 'gift_codes', { codes: [] });
+        const codes = Array.isArray(giftState.codes) ? giftState.codes : [];
+        if (codes.some((g) => String(g.code).toUpperCase() === code)) {
+          return json({ ok: false, error: 'That gift code already exists.' }, 409);
+        }
+        const record: GiftCodeRecord = {
+          id: makeOrderNo('GC'),
+          code,
+          amount: Number(amount.toFixed(2)),
+          maxUses,
+          usedBy: [],
+          active: true,
+          note,
+          createdAt: formatTs(),
+        };
+        codes.unshift(record);
+        await setStateKey(supa, 'gift_codes', { codes });
+        await bumpAdminTick(supa);
+        return json({ ok: true, giftCode: record, giftCodes: codes });
+      }
+
+      const gcToggleMatch = pathname.match(/^\/api\/admin\/gift-codes\/([^/]+)\/toggle$/);
+      if (gcToggleMatch && request.method === 'POST') {
+        const giftState = await getStateKey<{ codes?: GiftCodeRecord[] }>(supa, 'gift_codes', { codes: [] });
+        const codes = Array.isArray(giftState.codes) ? giftState.codes : [];
+        const target = codes.find((g) => g.id === gcToggleMatch[1]);
+        if (!target) return json({ ok: false, error: 'Gift code not found.' }, 404);
+        target.active = !target.active;
+        await setStateKey(supa, 'gift_codes', { codes });
+        await bumpAdminTick(supa);
+        return json({ ok: true, giftCodes: codes });
+      }
+
+      const gcDeleteMatch = pathname.match(/^\/api\/admin\/gift-codes\/([^/]+)$/);
+      if (gcDeleteMatch && request.method === 'DELETE') {
+        const giftState = await getStateKey<{ codes?: GiftCodeRecord[] }>(supa, 'gift_codes', { codes: [] });
+        const codes = (Array.isArray(giftState.codes) ? giftState.codes : []).filter((g) => g.id !== gcDeleteMatch[1]);
+        await setStateKey(supa, 'gift_codes', { codes });
+        await bumpAdminTick(supa);
+        return json({ ok: true, giftCodes: codes });
       }
     }
 

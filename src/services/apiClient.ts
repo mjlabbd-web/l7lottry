@@ -14,6 +14,27 @@ export function setUserBearerToken(token: string | null) {
   userBearerToken = token;
 }
 
+export function getDeviceId(): string {
+  if (typeof window === 'undefined') return 'srv';
+  const key = 'l7_device_id';
+  try {
+    let existing = window.localStorage.getItem(key);
+    if (existing && /^[a-zA-Z0-9_-]{12,64}$/.test(existing)) return existing;
+    const raw = `${navigator.userAgent}|${screen.width}x${screen.height}|${Intl.DateTimeFormat().resolvedOptions().timeZone}|${navigator.language}`;
+    let h = 5381;
+    for (let i = 0; i < raw.length; i++) h = ((h << 5) + h + raw.charCodeAt(i)) >>> 0;
+    const rand =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+        : Math.random().toString(36).slice(2, 18);
+    existing = `dev_${h.toString(16)}_${rand}`;
+    window.localStorage.setItem(key, existing);
+    return existing;
+  } catch {
+    return 'dev_fallback';
+  }
+}
+
 export async function apiRequest<T = Record<string, unknown>>(
   url: string,
   options: RequestInit & { authScope?: 'user' | 'admin' | 'none' } = {}
@@ -24,6 +45,7 @@ export async function apiRequest<T = Record<string, unknown>>(
     reqHeaders.set('Content-Type', 'application/json');
   }
   reqHeaders.set('X-Requested-With', 'L7Client');
+  reqHeaders.set('X-Device-Id', getDeviceId());
 
   if (authScope === 'admin' && adminBearerToken) {
     reqHeaders.set('Authorization', `Bearer ${adminBearerToken}`);

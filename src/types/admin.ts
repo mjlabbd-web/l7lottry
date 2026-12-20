@@ -37,6 +37,17 @@ export interface WinGoOverrideEntry {
 
 export type WinGoOverridesMap = Partial<Record<WinGoMode, WinGoOverrideEntry>>;
 
+export interface LotteryOverrideEntry {
+  game: 'k3' | '5d' | 'trx';
+  mode: '1m' | '3m' | '5m' | '10m';
+  dice?: [number, number, number];
+  digits?: [number, number, number, number, number];
+  number?: number;
+  setAt: string;
+}
+
+export type LotteryOverridesMap = Record<string, LotteryOverrideEntry>;
+
 export interface CrashAdminControl {
   nextCrashPoint: number | null; // null = standard hard Spribe algorithm
   hardMode: boolean;
@@ -58,6 +69,22 @@ export interface AdminUserRecord {
   isBanned: boolean;
   banReason: string | null;
   lastLoginAt: string | null;
+  createdAt: string;
+  requiredTurnover?: number;
+  completedTurnover?: number;
+  remainingTurnover?: number;
+  ip?: string | null;
+  deviceId?: string | null;
+}
+
+export interface GiftCodeRecord {
+  id: string;
+  code: string;
+  amount: number;
+  maxUses: number;
+  usedBy: string[];
+  active: boolean;
+  note?: string;
   createdAt: string;
 }
 
@@ -100,6 +127,7 @@ export interface AdminOverviewStats {
   totalUserBalances: number;
   totalBetsCount: number;
   pendingWithdrawCount: number;
+  pendingDepositCount: number;
 }
 
 export interface PublicSitePayload {
@@ -117,7 +145,9 @@ export interface AdminOverviewPayload {
   bets: ServerBetRecord[];
   site: SiteSettings;
   wingoOverrides: WinGoOverridesMap;
+  lotteryOverrides?: LotteryOverridesMap;
   crashControl: CrashAdminControl;
+  giftCodes: GiftCodeRecord[];
   storageMode: 'supabase' | 'local-realtime';
   supabaseConfigured: boolean;
   supabaseUrlPresent: boolean;

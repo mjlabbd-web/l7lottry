@@ -237,7 +237,7 @@ export const HomePage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => navigate(`/wingo?mode=${WinGoMode.MIN_1}&game=K3`)}
+                onClick={() => navigate('/k3')}
                 className="w-full rounded-2xl coral-banner-gradient border border-[#2E62D6]/50 px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
               >
                 <div className="space-y-1">
@@ -253,7 +253,7 @@ export const HomePage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => navigate(`/wingo?mode=${WinGoMode.MIN_3}&game=5D`)}
+                onClick={() => navigate('/5d')}
                 className="w-full rounded-2xl coral-banner-gradient border border-[#2E62D6]/50 px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
               >
                 <div className="space-y-1">
@@ -269,7 +269,7 @@ export const HomePage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => navigate(`/wingo?mode=${WinGoMode.MIN_5}&game=TRX`)}
+                onClick={() => navigate('/trx')}
                 className="w-full rounded-2xl coral-banner-gradient border border-[#2E62D6]/50 px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
               >
                 <div className="space-y-1">
