@@ -681,6 +681,45 @@ function evaluateSelectionWin(selection: string, result: WinGoDrawRecord): numbe
   return 0;
 }
 
+function chooseHardMarketNumber(pendingBets: StoredBet[]): number {
+  if (pendingBets.length === 0) {
+    return crypto.randomInt(0, 10);
+  }
+  const totalStake = pendingBets.reduce((sum, b) => sum + Number(b.amount || 0), 0);
+  const scored: { num: number; payout: number }[] = [];
+
+  for (let n = 0; n <= 9; n++) {
+    const candidate: WinGoDrawRecord = {
+      period: '',
+      mode: '30s',
+      number: n,
+      size: getSizeForNumber(n),
+      colors: getColorsForNumber(n),
+      timestamp: '',
+      isManipulated: false,
+    };
+    let payout = 0;
+    for (const bet of pendingBets) {
+      const mult = evaluateSelectionWin(bet.selection, candidate);
+      if (mult > 0) payout += Number(bet.amount) * mult;
+    }
+    scored.push({ num: n, payout: Number(payout.toFixed(2)) });
+  }
+
+  const minPayout = Math.min(...scored.map((s) => s.payout));
+  const lowestGroup = scored.filter((s) => s.payout === minPayout);
+
+  // 88% strict lowest-payout (DKWin / AmarClub / HGNice hard market),
+  // 12% controlled tease strictly <= 1.15x totalStake (blocks 9x hits & big profits).
+  if (crypto.randomInt(0, 100) >= 88) {
+    const controlledGroup = scored.filter((s) => s.payout <= totalStake * 1.15);
+    if (controlledGroup.length > 0) {
+      return controlledGroup[crypto.randomInt(0, controlledGroup.length)].num;
+    }
+  }
+  return lowestGroup[crypto.randomInt(0, lowestGroup.length)].num;
+}
+
 function resolveAuthoritativeDraw(mode: WinGoMode, period: string): WinGoDrawRecord {
   const key = `${mode}:${period}`;
   const existing = store.wingoResults[key];
@@ -701,7 +740,10 @@ function resolveAuthoritativeDraw(mode: WinGoMode, period: string): WinGoDrawRec
       active: false,
     });
   } else {
-    chosenNumber = crypto.randomInt(0, 10);
+    const pendingForPeriod = store.bets.filter(
+      (b) => b.mode === mode && b.period === period && b.status === 'Pending'
+    );
+    chosenNumber = chooseHardMarketNumber(pendingForPeriod);
   }
 
   const draw: WinGoDrawRecord = {
@@ -756,6 +798,9 @@ function resolveAuthoritativeDraw(mode: WinGoMode, period: string): WinGoDrawRec
 
   scheduleLocalSave();
   void syncWingoResultToSupabase(draw);
+  if (affectedUserIds.size > 0) {
+    void syncPlatformKeyToSupabase('admin_tick', { at: Date.now() });
+  }
 
   broadcastEvent('wingo_result', {
     mode,

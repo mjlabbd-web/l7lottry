@@ -603,6 +603,14 @@ export default {
           });
         }
 
+        // Load pending bets for this period BEFORE choosing result so hard market protects the house
+        const { data: pendingBets } = await supa
+          .from('l7_bets')
+          .select('*')
+          .eq('mode', mode)
+          .eq('period', period)
+          .eq('status', 'Pending');
+
         const overrides = await getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(
           supa,
           'wingo_overrides',
@@ -617,6 +625,30 @@ export default {
           isManipulated = true;
           delete overrides[mode];
           await setStateKey(supa, 'wingo_overrides', overrides);
+        } else if (pendingBets && pendingBets.length > 0) {
+          const totalStake = pendingBets.reduce((sum, b) => sum + Number(b.amount || 0), 0);
+          const scored: { num: number; payout: number }[] = [];
+          for (let n = 0; n <= 9; n++) {
+            const cSize = getSizeForNumber(n);
+            const cColors = getColorsForNumber(n);
+            let payout = 0;
+            for (const b of pendingBets) {
+              const mult = evaluateSelectionWin(String(b.selection), n, cSize, cColors);
+              if (mult > 0) payout += Number(b.amount) * mult;
+            }
+            scored.push({ num: n, payout: Number(payout.toFixed(2)) });
+          }
+          const minPayout = Math.min(...scored.map((s) => s.payout));
+          const lowestGroup = scored.filter((s) => s.payout === minPayout);
+          if (safeRandomInt(100) >= 88) {
+            const controlledGroup = scored.filter((s) => s.payout <= totalStake * 1.15);
+            num =
+              controlledGroup.length > 0
+                ? controlledGroup[safeRandomInt(controlledGroup.length)].num
+                : lowestGroup[safeRandomInt(lowestGroup.length)].num;
+          } else {
+            num = lowestGroup[safeRandomInt(lowestGroup.length)].num;
+          }
         }
 
         const size = getSizeForNumber(num);
@@ -632,13 +664,6 @@ export default {
         });
 
         // Settle all pending bets for this mode+period
-        const { data: pendingBets } = await supa
-          .from('l7_bets')
-          .select('*')
-          .eq('mode', mode)
-          .eq('period', period)
-          .eq('status', 'Pending');
-
         if (pendingBets && pendingBets.length > 0) {
           for (const b of pendingBets) {
             const mult = evaluateSelectionWin(String(b.selection), num, size, colors);
@@ -671,6 +696,11 @@ export default {
               });
             }
           }
+          await supa.from('l7_platform_state').upsert({
+            key: 'admin_tick',
+            value: { at: Date.now() },
+            updated_at: new Date().toISOString(),
+          });
         }
 
         return json({
