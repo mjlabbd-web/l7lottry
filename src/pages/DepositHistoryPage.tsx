@@ -5,7 +5,7 @@ import { usePlatform } from '../context/PlatformContext';
 import { DepositMethod, TransactionStatus, TransactionType } from '../types/platform';
 
 type MethodFilter = 'All' | 'Nagad' | 'bKash' | 'USDT';
-type StatusFilter = 'All' | 'Complete' | 'Processing';
+type StatusFilter = 'All' | 'Approved' | 'Pending' | 'Rejected';
 
 export const DepositHistoryPage: React.FC = () => {
   const navigate = useNavigate();
@@ -32,10 +32,13 @@ export const DepositHistoryPage: React.FC = () => {
       ) {
         return false;
       }
-      if (statusFilter === 'Complete' && tx.status !== TransactionStatus.COMPLETED) {
+      if (statusFilter === 'Approved' && tx.status !== TransactionStatus.COMPLETED) {
         return false;
       }
-      if (statusFilter === 'Processing' && tx.status !== TransactionStatus.PENDING) {
+      if (statusFilter === 'Pending' && tx.status !== TransactionStatus.PENDING) {
+        return false;
+      }
+      if (statusFilter === 'Rejected' && tx.status !== TransactionStatus.REJECTED) {
         return false;
       }
       if (dateFilter === 'Today' && !tx.timestamp.startsWith(todayStr)) {
@@ -156,8 +159,9 @@ export const DepositHistoryPage: React.FC = () => {
               className="w-full appearance-none rounded-lg bg-[#0C1338] border border-[#1D2C73] px-3.5 py-2.5 text-[13.5px] text-slate-200 focus:outline-none cursor-pointer"
             >
               <option value="All">All</option>
-              <option value="Complete">Complete</option>
-              <option value="Processing">Processing</option>
+              <option value="Approved">Approved</option>
+              <option value="Pending">Pending</option>
+              <option value="Rejected">Rejected</option>
             </select>
             <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8B98C7]" />
           </div>
@@ -191,6 +195,7 @@ export const DepositHistoryPage: React.FC = () => {
           <div className="space-y-3">
             {depositRecords.map((tx) => {
               const isCompleted = tx.status === TransactionStatus.COMPLETED;
+              const isRejected = tx.status === TransactionStatus.REJECTED;
               return (
                 <div
                   key={tx.id}
@@ -201,11 +206,15 @@ export const DepositHistoryPage: React.FC = () => {
                       Deposit
                     </span>
                     <span
-                      className={`text-[14px] font-medium ${
-                        isCompleted ? 'text-[#25C16F]' : 'text-[#FFD13B]'
+                      className={`text-[13px] font-bold px-2.5 py-0.5 rounded-md border ${
+                        isCompleted
+                          ? 'text-[#25C16F] bg-emerald-500/15 border-emerald-400/40'
+                          : isRejected
+                            ? 'text-[#FF5B5B] bg-rose-500/15 border-rose-400/40'
+                            : 'text-[#FFD13B] bg-amber-500/15 border-amber-400/40'
                       }`}
                     >
-                      {isCompleted ? 'Complete' : 'Processing'}
+                      {isCompleted ? 'Approved' : isRejected ? 'Rejected' : 'Pending'}
                     </span>
                   </div>
 

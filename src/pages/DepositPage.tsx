@@ -663,7 +663,19 @@ export const DepositPage: React.FC = () => {
   }
 
   return (
-    <AppShell showBack headerTitle="Deposit">
+    <AppShell
+      showBack
+      headerTitle="Deposit"
+      headerRight={
+        <button
+          type="button"
+          onClick={() => navigate('/deposit-history')}
+          className="min-h-[40px] px-1 text-[13px] font-medium text-[#DCE7FF] hover:text-white cursor-pointer whitespace-nowrap"
+        >
+          Deposit history
+        </button>
+      }
+    >
       <div className="px-3 pt-3 pb-24 space-y-3 bg-[#060A1F]">
         {/* Top Balance Card */}
         <div className="coral-gradient rounded-2xl p-4 text-white shadow-md relative overflow-hidden">

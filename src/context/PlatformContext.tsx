@@ -246,6 +246,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const hasDepositedRef = React.useRef<boolean>(hasDeposited);
   const userRef = React.useRef<DemoUser | null>(user);
   const crashForcedTargetRef = React.useRef<number | null>(null);
+  const crashFetchedRoundRef = React.useRef<number>(-1);
   const crashHardModeRef = React.useRef<boolean>(true);
   const siteSettingsRef = React.useRef<SiteSettings>(siteSettings);
   const slotSyncQueueRef = React.useRef<Promise<void>>(Promise.resolve());
@@ -1145,6 +1146,27 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       if (rt.phase === 'waiting') {
         rt.waitProgress = Math.max(0, (1 - elapsed / WAIT_MS) * 100);
+        // Fetch admin forced crash target right before takeoff ONLY when actually on /l7crash
+        // so background tabs (like /admin) never steal/consume the locked multiplier!
+        if (
+          elapsed >= 3000 &&
+          crashFetchedRoundRef.current !== rt.roundNumber &&
+          typeof window !== 'undefined' &&
+          window.location.pathname.includes('l7crash')
+        ) {
+          crashFetchedRoundRef.current = rt.roundNumber;
+          void apiRequest<{ forcedCrashPoint: number | null; hardMode?: boolean }>(
+            '/api/crash/next-target',
+            { method: 'POST', authScope: 'none' }
+          ).then((res) => {
+            if (res.ok && res.forcedCrashPoint && res.forcedCrashPoint >= 1.0) {
+              crashForcedTargetRef.current = res.forcedCrashPoint;
+            }
+            if (res.ok && typeof res.hardMode === 'boolean') {
+              crashHardModeRef.current = res.hardMode;
+            }
+          });
+        }
         if (elapsed >= WAIT_MS) {
           const activateForTakeoff = (p: CrashBetPanelState): CrashBetPanelState => {
             if (p.queued) {
@@ -1202,18 +1224,6 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
           syncCrashPanelsToState();
           setCrashPhase('flying');
-          // Pre-fetch next round override from admin control for upcoming flight
-          void apiRequest<{ forcedCrashPoint: number | null; hardMode?: boolean }>(
-            '/api/crash/next-target',
-            { method: 'POST', authScope: 'none' }
-          ).then((res) => {
-            if (res.ok && res.forcedCrashPoint) {
-              crashForcedTargetRef.current = res.forcedCrashPoint;
-            }
-            if (res.ok && typeof res.hardMode === 'boolean') {
-              crashHardModeRef.current = res.hardMode;
-            }
-          });
         }
       } else if (rt.phase === 'flying') {
         const flySec = Math.max(0, (now - rt.flightStart) / 1000);

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   ArrowDown,
   ArrowLeft,
+  ArrowLeftRight,
   ArrowUp,
   Ban,
   CheckCircle2,
@@ -12,6 +13,7 @@ import {
   Dices,
   Eye,
   EyeOff,
+  Gamepad2,
   Gift,
   Image as ImageIcon,
   LayoutDashboard,
@@ -51,7 +53,7 @@ import {
 } from '../types/admin';
 import { DemoBet, TransactionRecord, WinGoMode } from '../types/platform';
 
-type AdminTab = 'overview' | 'wingo' | 'users' | 'gifts' | 'banners' | 'site' | 'logs';
+type AdminTab = 'overview' | 'wingo' | 'finance' | 'games' | 'users' | 'gifts' | 'banners' | 'site' | 'logs';
 
 const WINGO_MODES: { mode: WinGoMode; label: string }[] = [
   { mode: WinGoMode.SEC_30, label: 'WinGo 30s' },
@@ -66,6 +68,242 @@ function getBallStyle(num: number): string {
   if ([1, 3, 7, 9].includes(num)) return 'from-emerald-400 to-emerald-700';
   return 'from-rose-500 to-red-700';
 }
+
+function renderTxStatusBadge(status: string) {
+  if (status === 'Completed' || status === 'Approved') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-400/40">
+        Approved
+      </span>
+    );
+  }
+  if (status === 'Rejected') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500/20 text-rose-300 border border-rose-400/40">
+        Rejected
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-400/40">
+      Pending
+    </span>
+  );
+}
+
+interface MarketBucketItem {
+  key: string;
+  label: string;
+  amount: number;
+  count: number;
+  tone: string;
+}
+
+const MarketBetSummary: React.FC<{
+  title: string;
+  period: string;
+  bets: AdminOverviewPayload['bets'];
+  kind: 'wingo' | 'k3' | '5d' | 'trx';
+  showAllPending: boolean;
+}> = ({ title, period, bets, kind, showAllPending }) => {
+  const scoped = useMemo(() => {
+    return bets.filter((b) => (showAllPending ? b.status === 'Pending' : b.period === period));
+  }, [bets, period, showAllPending]);
+
+  const buckets = useMemo<MarketBucketItem[]>(() => {
+    const sum = {
+      Big: { amt: 0, cnt: 0 },
+      Small: { amt: 0, cnt: 0 },
+      Green: { amt: 0, cnt: 0 },
+      Red: { amt: 0, cnt: 0 },
+      Violet: { amt: 0, cnt: 0 },
+      Odd: { amt: 0, cnt: 0 },
+      Even: { amt: 0, cnt: 0 },
+      Other: { amt: 0, cnt: 0 },
+    };
+    const nums = Array.from({ length: 10 }, () => ({ amt: 0, cnt: 0 }));
+
+    for (const b of scoped) {
+      const amt = Number(b.amount) || 0;
+      const raw = String(b.selection || '');
+      let token = raw;
+      if (kind === 'k3') token = raw.replace(/^K3:/, '');
+      if (kind === '5d') {
+        const parts = raw.replace(/^5D:/, '').split(':');
+        token = parts[parts.length - 1] || raw;
+      }
+      if (kind === 'trx') token = raw.replace(/^TRX:/, '');
+
+      const low = token.toLowerCase();
+      if (low === 'big') {
+        sum.Big.amt += amt;
+        sum.Big.cnt += 1;
+      } else if (low === 'small') {
+        sum.Small.amt += amt;
+        sum.Small.cnt += 1;
+      } else if (low === 'green') {
+        sum.Green.amt += amt;
+        sum.Green.cnt += 1;
+      } else if (low === 'red') {
+        sum.Red.amt += amt;
+        sum.Red.cnt += 1;
+      } else if (low === 'violet') {
+        sum.Violet.amt += amt;
+        sum.Violet.cnt += 1;
+      } else if (low === 'odd') {
+        sum.Odd.amt += amt;
+        sum.Odd.cnt += 1;
+      } else if (low === 'even') {
+        sum.Even.amt += amt;
+        sum.Even.cnt += 1;
+      } else if (/^[0-9]$/.test(token)) {
+        const n = Number(token);
+        nums[n].amt += amt;
+        nums[n].cnt += 1;
+      } else {
+        sum.Other.amt += amt;
+        sum.Other.cnt += 1;
+      }
+    }
+
+    if (kind === 'wingo' || kind === 'trx') {
+      const items: MarketBucketItem[] = [
+        { key: 'Big', label: 'Big', amount: sum.Big.amt, count: sum.Big.cnt, tone: 'border-amber-400/40 bg-amber-500/10 text-amber-300' },
+        { key: 'Small', label: 'Small', amount: sum.Small.amt, count: sum.Small.cnt, tone: 'border-sky-400/40 bg-sky-500/10 text-sky-300' },
+        { key: 'Green', label: 'Green', amount: sum.Green.amt, count: sum.Green.cnt, tone: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300' },
+        { key: 'Red', label: 'Red', amount: sum.Red.amt, count: sum.Red.cnt, tone: 'border-rose-400/40 bg-rose-500/10 text-rose-300' },
+        { key: 'Violet', label: 'Violet', amount: sum.Violet.amt, count: sum.Violet.cnt, tone: 'border-purple-400/40 bg-purple-500/10 text-purple-300' },
+      ];
+      nums.forEach((n, idx) => {
+        if (n.amt > 0) {
+          items.push({
+            key: `N${idx}`,
+            label: `#${idx}`,
+            amount: n.amt,
+            count: n.cnt,
+            tone: 'border-indigo-400/40 bg-indigo-500/10 text-indigo-200',
+          });
+        }
+      });
+      return items;
+    }
+
+    if (kind === 'k3') {
+      return [
+        { key: 'Big', label: 'Big', amount: sum.Big.amt, count: sum.Big.cnt, tone: 'border-amber-400/40 bg-amber-500/10 text-amber-300' },
+        { key: 'Small', label: 'Small', amount: sum.Small.amt, count: sum.Small.cnt, tone: 'border-sky-400/40 bg-sky-500/10 text-sky-300' },
+        { key: 'Odd', label: 'Odd', amount: sum.Odd.amt, count: sum.Odd.cnt, tone: 'border-rose-400/40 bg-rose-500/10 text-rose-300' },
+        { key: 'Even', label: 'Even', amount: sum.Even.amt, count: sum.Even.cnt, tone: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300' },
+        { key: 'Other', label: 'Totals/Same/Diff', amount: sum.Other.amt, count: sum.Other.cnt, tone: 'border-purple-400/40 bg-purple-500/10 text-purple-300' },
+      ];
+    }
+
+    const fiveDItems: MarketBucketItem[] = [
+      { key: 'Big', label: 'Big', amount: sum.Big.amt, count: sum.Big.cnt, tone: 'border-amber-400/40 bg-amber-500/10 text-amber-300' },
+      { key: 'Small', label: 'Small', amount: sum.Small.amt, count: sum.Small.cnt, tone: 'border-sky-400/40 bg-sky-500/10 text-sky-300' },
+      { key: 'Odd', label: 'Odd', amount: sum.Odd.amt, count: sum.Odd.cnt, tone: 'border-rose-400/40 bg-rose-500/10 text-rose-300' },
+      { key: 'Even', label: 'Even', amount: sum.Even.amt, count: sum.Even.cnt, tone: 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300' },
+    ];
+    nums.forEach((n, idx) => {
+      if (n.amt > 0) {
+        fiveDItems.push({
+          key: `D${idx}`,
+          label: `#${idx}`,
+          amount: n.amt,
+          count: n.cnt,
+          tone: 'border-indigo-400/40 bg-indigo-500/10 text-indigo-200',
+        });
+      }
+    });
+    return fiveDItems;
+  }, [scoped, kind]);
+
+  const totalStake = useMemo(
+    () => scoped.reduce((acc, b) => acc + (Number(b.amount) || 0), 0),
+    [scoped]
+  );
+
+  return (
+    <div className="rounded-xl bg-[#070D29] border border-[#1B2D73] p-3 space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[11px] font-extrabold text-sky-200">
+          {title}{' '}
+          <span className="font-mono-num text-slate-400 font-semibold">
+            ({showAllPending ? 'All Pending' : `Period ${period.slice(-8)}`})
+          </span>
+        </div>
+        <div className="text-[11px] font-bold text-amber-300 font-mono-num">
+          Total Pool: ৳{totalStake.toFixed(2)} · {scoped.length} bet{scoped.length === 1 ? '' : 's'}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        {buckets.map((item) => (
+          <div
+            key={item.key}
+            className={`rounded-lg border px-2.5 py-2 flex flex-col justify-between ${item.tone}`}
+          >
+            <div className="flex items-center justify-between text-[10px] font-bold uppercase opacity-90">
+              <span>{item.label}</span>
+              <span className="font-mono-num">{item.count}</span>
+            </div>
+            <div className="text-sm font-black font-mono-num text-white mt-0.5">
+              ৳{item.amount.toFixed(2)}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="border-t border-white/10 pt-2">
+        <div className="text-[10px] font-bold uppercase text-slate-400 mb-1.5">
+          Bettor User IDs
+        </div>
+        {scoped.length === 0 ? (
+          <div className="text-[11px] text-slate-500 py-1">
+            No bets placed on this round yet.
+          </div>
+        ) : (
+          <div className="max-h-44 overflow-y-auto space-y-1 pr-1">
+            {scoped.map((b) => (
+              <div
+                key={b.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#0C1540] border border-[#1E317A] px-2.5 py-1.5 text-[11px]"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="px-1.5 py-0.5 rounded bg-[#142362] font-mono-num font-bold text-sky-300">
+                    ID: {b.userId}
+                  </span>
+                  <span className="font-semibold text-white truncate">
+                    {b.username || 'User'}
+                  </span>
+                  <span className="font-bold text-amber-300">
+                    {b.selection.replace(/^(K3:|5D:|TRX:)/, '')}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-mono-num font-black text-emerald-300">
+                    ৳{Number(b.amount).toFixed(2)}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                      b.status === 'Won'
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : b.status === 'Lost'
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    {b.status}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
 
 export const AdminPage: React.FC = () => {
   const navigate = useNavigate();
@@ -123,8 +361,15 @@ export const AdminPage: React.FC = () => {
   const [gcCode, setGcCode] = useState('');
   const [gcAmount, setGcAmount] = useState('50');
   const [gcMaxUses, setGcMaxUses] = useState('1');
+  const [gcTurnoverMult, setGcTurnoverMult] = useState('2');
   const [gcNote, setGcNote] = useState('');
   const [gcBusy, setGcBusy] = useState(false);
+
+  // Market bet scope & dedicated tab filters
+  const [marketShowAllPending, setMarketShowAllPending] = useState(false);
+  const [financeFilter, setFinanceFilter] = useState<'All' | 'Pending' | 'Deposit' | 'Withdraw'>('All');
+  const [gameHistoryFilter, setGameHistoryFilter] = useState<'All' | 'Aviator' | 'Slot'>('All');
+
   const [newBannerTo, setNewBannerTo] = useState('/activity');
   const [savingSite, setSavingSite] = useState(false);
 
@@ -587,6 +832,10 @@ export const AdminPage: React.FC = () => {
             code: gcCode.trim() || undefined,
             amount: amt,
             maxUses: Math.max(1, Number(gcMaxUses) || 1),
+            turnoverMultiplier:
+              gcTurnoverMult.trim() === ''
+                ? 2
+                : Math.max(0, Math.min(50, Number(gcTurnoverMult) || 0)),
             note: gcNote.trim(),
           }),
         }
@@ -765,11 +1014,13 @@ export const AdminPage: React.FC = () => {
   const navItems: { id: AdminTab; label: string; icon: React.FC<{ className?: string }> }[] = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'wingo', label: 'WinGo Live', icon: Dices },
+    { id: 'finance', label: 'Deposit & Withdraw', icon: ArrowLeftRight },
+    { id: 'games', label: 'Aviator & Slot', icon: Gamepad2 },
     { id: 'users', label: 'Users', icon: Users },
     { id: 'gifts', label: 'Gift Codes', icon: Gift },
     { id: 'banners', label: 'Banners', icon: ImageIcon },
     { id: 'site', label: 'Site A-Z', icon: Sliders },
-    { id: 'logs', label: 'Requests', icon: ReceiptText },
+    { id: 'logs', label: 'All Logs', icon: ReceiptText },
   ];
 
   const stats = overview?.stats;
@@ -979,13 +1230,26 @@ export const AdminPage: React.FC = () => {
                     Pick any number below — EVERY user receives that exact result on the next draw!
                   </p>
                 </div>
-                <div className="rounded-xl bg-[#070D29] border border-[#233994] px-3.5 py-2 text-right">
-                  <div className="text-[10px] font-bold text-slate-400">
-                    Period: <span className="font-mono-num text-sky-300">{activePeriod}</span>
-                  </div>
-                  <div className="text-xl font-black font-mono-num text-amber-300 leading-tight">
-                    {String(Math.floor(activeRemaining / 60)).padStart(2, '0')}:
-                    {String(activeRemaining % 60).padStart(2, '0')}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMarketShowAllPending((v) => !v)}
+                    className={`px-3 py-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition ${
+                      marketShowAllPending
+                        ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                        : 'bg-[#070D29] border-[#233994] text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {marketShowAllPending ? 'Showing: All Pending' : 'Showing: Active Period'}
+                  </button>
+                  <div className="rounded-xl bg-[#070D29] border border-[#233994] px-3.5 py-2 text-right">
+                    <div className="text-[10px] font-bold text-slate-400">
+                      Period: <span className="font-mono-num text-sky-300">{activePeriod}</span>
+                    </div>
+                    <div className="text-xl font-black font-mono-num text-amber-300 leading-tight">
+                      {String(Math.floor(activeRemaining / 60)).padStart(2, '0')}:
+                      {String(activeRemaining % 60).padStart(2, '0')}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1067,6 +1331,22 @@ export const AdminPage: React.FC = () => {
                   );
                 })}
               </div>
+
+              <MarketBetSummary
+                title={`WinGo ${selectedMode} Live Bets`}
+                period={activePeriod}
+                kind="wingo"
+                showAllPending={marketShowAllPending}
+                bets={(overview?.bets || []).filter((b) => {
+                  const s = String(b.selection || '');
+                  return (
+                    !s.startsWith('K3:') &&
+                    !s.startsWith('5D:') &&
+                    !s.startsWith('TRX:') &&
+                    b.mode === selectedMode
+                  );
+                })}
+              />
             </div>
 
             {/* K3 Live Dice Control */}
@@ -1167,6 +1447,16 @@ export const AdminPage: React.FC = () => {
                       </button>
                     </div>
                   </div>
+
+                  <MarketBetSummary
+                    title={`K3 ${k3Mode} Live Bets`}
+                    period={k3Period}
+                    kind="k3"
+                    showAllPending={marketShowAllPending}
+                    bets={(overview?.bets || []).filter(
+                      (b) => String(b.selection || '').startsWith('K3:') && String(b.mode) === k3Mode
+                    )}
+                  />
                 </div>
               );
             })()}
@@ -1269,6 +1559,16 @@ export const AdminPage: React.FC = () => {
                       </button>
                     </div>
                   </div>
+
+                  <MarketBetSummary
+                    title={`5D ${fiveDMode} Live Bets`}
+                    period={fdPeriod}
+                    kind="5d"
+                    showAllPending={marketShowAllPending}
+                    bets={(overview?.bets || []).filter(
+                      (b) => String(b.selection || '').startsWith('5D:') && String(b.mode) === fiveDMode
+                    )}
+                  />
                 </div>
               );
             })()}
@@ -1360,6 +1660,16 @@ export const AdminPage: React.FC = () => {
                       );
                     })}
                   </div>
+
+                  <MarketBetSummary
+                    title={`TrxWinGo ${trxMode} Live Bets`}
+                    period={trxPeriod}
+                    kind="trx"
+                    showAllPending={marketShowAllPending}
+                    bets={(overview?.bets || []).filter(
+                      (b) => String(b.selection || '').startsWith('TRX:') && String(b.mode) === trxMode
+                    )}
+                  />
                 </div>
               );
             })()}
@@ -1411,10 +1721,25 @@ export const AdminPage: React.FC = () => {
                 </button>
                 {overview?.crashControl.nextCrashPoint !== null &&
                   overview?.crashControl.nextCrashPoint !== undefined && (
-                    <span className="text-xs font-bold text-amber-300 ml-1">
-                      Locked: {overview.crashControl.nextCrashPoint.toFixed(2)}x
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-xs font-extrabold text-amber-300 ml-1">
+                      Next Flight Locked: {overview.crashControl.nextCrashPoint.toFixed(2)}x
                     </span>
                   )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-bold text-slate-400 mr-1">Quick Lock:</span>
+                {[1.05, 1.2, 1.5, 2.0, 5.0].map((mult) => (
+                  <button
+                    key={mult}
+                    type="button"
+                    onClick={() =>
+                      void handleSaveCrashControl(mult, overview?.crashControl.hardMode ?? true)
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-[#12205C] hover:bg-rose-600/80 border border-[#24398C] text-[11px] font-mono-num font-bold text-sky-200 hover:text-white cursor-pointer transition"
+                  >
+                    {mult.toFixed(2)}x
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -1469,6 +1794,307 @@ export const AdminPage: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* ================= DEPOSIT & WITHDRAW REQUESTS TAB ================= */}
+        {tab === 'finance' && (() => {
+          const allFinance = (overview?.transactions || []).filter(
+            (t) => t.type === 'Deposit' || t.type === 'Withdraw'
+          );
+          const filteredFinance = allFinance.filter((t) => {
+            if (financeFilter === 'Pending') return t.status === 'Pending';
+            if (financeFilter === 'Deposit') return t.type === 'Deposit';
+            if (financeFilter === 'Withdraw') return t.type === 'Withdraw';
+            return true;
+          });
+          const pendingDep = allFinance.filter((t) => t.type === 'Deposit' && t.status === 'Pending').length;
+          const pendingWdr = allFinance.filter((t) => t.type === 'Withdraw' && t.status === 'Pending').length;
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="rounded-2xl bg-[#0C1540] border border-amber-400/30 p-3.5">
+                  <div className="text-[11px] font-semibold text-amber-200">Pending Deposits</div>
+                  <div className="text-xl font-black font-mono-num text-amber-300">{pendingDep}</div>
+                </div>
+                <div className="rounded-2xl bg-[#0C1540] border border-amber-400/30 p-3.5">
+                  <div className="text-[11px] font-semibold text-amber-200">Pending Withdraws</div>
+                  <div className="text-xl font-black font-mono-num text-amber-300">{pendingWdr}</div>
+                </div>
+                <div className="rounded-2xl bg-[#0C1540] border border-emerald-400/30 p-3.5">
+                  <div className="text-[11px] font-semibold text-emerald-200">Approved Requests</div>
+                  <div className="text-xl font-black font-mono-num text-emerald-300">
+                    {allFinance.filter((t) => t.status === 'Completed').length}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-[#0C1540] border border-rose-400/30 p-3.5">
+                  <div className="text-[11px] font-semibold text-rose-200">Rejected Requests</div>
+                  <div className="text-xl font-black font-mono-num text-rose-300">
+                    {allFinance.filter((t) => t.status === 'Rejected').length}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-white">Deposit &amp; Withdraw Requests</h2>
+                    <p className="text-[11px] text-slate-400">
+                      Approve or reject user Deposit and Withdraw requests. Status syncs live to users.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {(['All', 'Pending', 'Deposit', 'Withdraw'] as const).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setFinanceFilter(f)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition ${
+                          financeFilter === f
+                            ? 'bg-[#2563EB] border-sky-300 text-white'
+                            : 'bg-[#070D29] border-[#1D2E75] text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-slate-400 border-b border-white/10">
+                      <tr>
+                        <th className="py-2 pr-3">User / ID</th>
+                        <th className="py-2 pr-3">Type</th>
+                        <th className="py-2 pr-3">Method &amp; TrxID</th>
+                        <th className="py-2 pr-3">Amount</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {filteredFinance.map((t) => (
+                        <tr key={t.id}>
+                          <td className="py-2.5 pr-3">
+                            <div className="font-bold text-white">{t.username || 'User'}</div>
+                            <div className="text-[10px] font-mono-num text-sky-300">
+                              ID: {t.userId} {t.phone ? `· ${t.phone}` : ''}
+                            </div>
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                                t.type === 'Deposit'
+                                  ? 'bg-sky-500/20 text-sky-300'
+                                  : 'bg-purple-500/20 text-purple-300'
+                              }`}
+                            >
+                              {t.type}
+                            </span>
+                          </td>
+                          <td className="py-2.5 pr-3 text-slate-300">
+                            <div className="font-semibold text-white">{t.method}</div>
+                            {t.channel && (
+                              <div className="text-[10px] text-amber-300 font-mono-num">{t.channel}</div>
+                            )}
+                            {t.note && <div className="text-[10px] text-slate-400 max-w-[260px] break-words">{t.note}</div>}
+                            <div className="text-[10px] text-slate-500 font-mono-num">{t.timestamp}</div>
+                          </td>
+                          <td className="py-2.5 pr-3 font-mono-num font-black text-white">
+                            ৳{Number(t.amount).toFixed(2)}
+                            {t.receivedAmount && t.receivedAmount !== t.amount && (
+                              <div className="text-[10px] text-emerald-400">
+                                Credit: ৳{Number(t.receivedAmount).toFixed(2)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 pr-3">{renderTxStatusBadge(t.status)}</td>
+                          <td className="py-2.5">
+                            {t.status === 'Pending' ? (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => void handleTxStatus(t.id, 'Completed')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/25 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-600/40 text-[11px] font-bold cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleTxStatus(t.id, 'Rejected')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600/25 border border-rose-400/40 text-rose-300 hover:bg-rose-600/40 text-[11px] font-bold cursor-pointer"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" />
+                                  Reject
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-slate-600">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {filteredFinance.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-slate-400">
+                            No Deposit or Withdraw requests found for this filter.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* ================= AVIATOR & SLOT HISTORY TAB ================= */}
+        {tab === 'games' && (() => {
+          const gameRows = (overview?.transactions || []).filter((t) => {
+            const m = String(t.method || '').toLowerCase();
+            const isAviator = m.includes('crash') || m.includes('aviator');
+            const isSlot = m.includes('super ace') || m.includes('slot') || m.includes('spin');
+            if (!isAviator && !isSlot) return false;
+            if (gameHistoryFilter === 'Aviator') return isAviator;
+            if (gameHistoryFilter === 'Slot') return isSlot;
+            return true;
+          });
+          const totalBet = gameRows
+            .filter((t) => t.type === 'Game Play')
+            .reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
+          const totalWin = gameRows
+            .filter((t) => t.type === 'Game Win')
+            .reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
+          const netHouse = totalBet - totalWin;
+
+          return (
+            <div className="space-y-4">
+              <div className="grid grid-cols-3 gap-3">
+                <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-3.5">
+                  <div className="text-[11px] font-semibold text-slate-400">Total Bet / Spin</div>
+                  <div className="text-xl font-black font-mono-num text-sky-300">
+                    ৳{totalBet.toFixed(2)}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-3.5">
+                  <div className="text-[11px] font-semibold text-slate-400">Total Payout / Win</div>
+                  <div className="text-xl font-black font-mono-num text-amber-300">
+                    ৳{totalWin.toFixed(2)}
+                  </div>
+                </div>
+                <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-3.5">
+                  <div className="text-[11px] font-semibold text-slate-400">Net (House)</div>
+                  <div
+                    className={`text-xl font-black font-mono-num ${
+                      netHouse >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                    }`}
+                  >
+                    {netHouse >= 0 ? '+' : ''}৳{netHouse.toFixed(2)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-white">Aviator &amp; Slot History</h2>
+                    <p className="text-[11px] text-slate-400">
+                      Every user bet, spin, cashout, and win across L7 Crash (Aviator) and L7 Super Ace (Slot).
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {(['All', 'Aviator', 'Slot'] as const).map((f) => (
+                      <button
+                        key={f}
+                        type="button"
+                        onClick={() => setGameHistoryFilter(f)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer transition ${
+                          gameHistoryFilter === f
+                            ? 'bg-[#2563EB] border-sky-300 text-white'
+                            : 'bg-[#070D29] border-[#1D2E75] text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="text-slate-400 border-b border-white/10">
+                      <tr>
+                        <th className="py-2 pr-3">User / ID</th>
+                        <th className="py-2 pr-3">Game</th>
+                        <th className="py-2 pr-3">Action</th>
+                        <th className="py-2 pr-3">Amount</th>
+                        <th className="py-2 pr-3">Details</th>
+                        <th className="py-2">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/5">
+                      {gameRows.map((t) => {
+                        const isAviator = String(t.method || '').toLowerCase().includes('crash') ||
+                          String(t.method || '').toLowerCase().includes('aviator');
+                        return (
+                          <tr key={t.id}>
+                            <td className="py-2.5 pr-3">
+                              <div className="font-bold text-white">{t.username || 'User'}</div>
+                              <div className="text-[10px] font-mono-num text-sky-300">ID: {t.userId}</div>
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                                  isAviator
+                                    ? 'bg-rose-500/20 text-rose-300'
+                                    : 'bg-amber-500/20 text-amber-300'
+                                }`}
+                              >
+                                {isAviator ? 'Aviator' : 'Slot'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 pr-3">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  t.type === 'Game Win'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-sky-500/20 text-sky-300'
+                                }`}
+                              >
+                                {t.type === 'Game Win'
+                                  ? 'Win'
+                                  : String(t.method || '').toLowerCase().includes('refund')
+                                    ? 'Refund'
+                                    : 'Bet / Spin'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 pr-3 font-mono-num font-black text-white">
+                              ৳{Number(t.amount).toFixed(2)}
+                            </td>
+                            <td className="py-2.5 pr-3 text-[11px] text-slate-300 max-w-[260px] break-words">
+                              {t.note || t.method}
+                            </td>
+                            <td className="py-2.5 text-[10px] font-mono-num text-slate-400 whitespace-nowrap">
+                              {t.timestamp}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {gameRows.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-slate-400">
+                            No Aviator or Slot activity recorded yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* ================= USERS CONTROL TAB ================= */}
         {tab === 'users' && (
@@ -1916,12 +2542,12 @@ export const AdminPage: React.FC = () => {
                 <div>
                   <h2 className="text-base font-extrabold text-white leading-tight">Generate Gift Code</h2>
                   <div className="text-[11px] text-slate-400">
-                    Credits user immediately on redeem · Requires 2× betting turnover before withdraw
+                    Credits user immediately on redeem · Set custom turnover multiplier below
                   </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
                 <div className="flex gap-1.5">
                   <input
                     type="text"
@@ -1955,7 +2581,18 @@ export const AdminPage: React.FC = () => {
                   max="10000"
                   value={gcMaxUses}
                   onChange={(e) => setGcMaxUses(e.target.value)}
-                  placeholder="Max Uses"
+                  placeholder="Max Users"
+                  className="rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white font-mono-num"
+                />
+                <input
+                  type="number"
+                  min="0"
+                  max="50"
+                  step="any"
+                  value={gcTurnoverMult}
+                  onChange={(e) => setGcTurnoverMult(e.target.value)}
+                  placeholder="Turnover (×)"
+                  title="Turnover multiplier required before withdrawal (e.g. 2 = 2×)"
                   className="rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white font-mono-num"
                 />
                 <input
@@ -2010,7 +2647,9 @@ export const AdminPage: React.FC = () => {
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        ৳{Number(g.amount).toFixed(2)} · 2× Turnover: ৳{(Number(g.amount) * 2).toFixed(2)} · Used: {g.usedBy?.length || 0}/{g.maxUses}
+                        ৳{Number(g.amount).toFixed(2)} · {g.turnoverMultiplier ?? 2}× Turnover: ৳
+                        {(Number(g.amount) * (g.turnoverMultiplier ?? 2)).toFixed(2)} · Used:{' '}
+                        {g.usedBy?.length || 0}/{g.maxUses}
                         {g.note ? ` · ${g.note}` : ''}
                       </div>
                     </div>
@@ -2088,19 +2727,7 @@ export const AdminPage: React.FC = () => {
                           <div className="text-[10px] text-emerald-400">+Bonus: ৳{Number(t.receivedAmount).toFixed(2)}</div>
                         )}
                       </td>
-                      <td className="py-2.5 pr-3">
-                        <span
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            t.status === 'Completed'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : t.status === 'Rejected'
-                                ? 'bg-rose-500/20 text-rose-300'
-                                : 'bg-amber-500/20 text-amber-300'
-                          }`}
-                        >
-                          {t.status}
-                        </span>
-                      </td>
+                      <td className="py-2.5 pr-3">{renderTxStatusBadge(t.status)}</td>
                       <td className="py-2.5">
                         {(t.type === 'Withdraw' || t.type === 'Deposit') && t.status === 'Pending' ? (
                           <div className="flex items-center gap-1">

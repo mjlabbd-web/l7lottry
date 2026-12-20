@@ -1,17 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { ChevronDown, ChevronLeft, Copy, LayoutGrid, Wallet } from 'lucide-react';
+import { ChevronDown, ChevronLeft, Copy } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { usePlatform } from '../context/PlatformContext';
-import { TransactionStatus, TransactionType, WithdrawMethod } from '../types/platform';
+import { TransactionStatus, TransactionType } from '../types/platform';
 
-type WithdrawMethodFilter = 'All' | 'E-Wallet' | 'USDT';
-type StatusFilter = 'All' | 'Completed' | 'Processing';
+type StatusFilter = 'All' | 'Approved' | 'Pending' | 'Rejected';
 
 export const WithdrawHistoryPage: React.FC = () => {
   const navigate = useNavigate();
   const { transactions, showToast } = usePlatform();
 
-  const [methodFilter, setMethodFilter] = useState<WithdrawMethodFilter>('All');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
   const [dateFilter, setDateFilter] = useState<string>('Choose a date');
 
@@ -25,17 +23,13 @@ export const WithdrawHistoryPage: React.FC = () => {
     weekAgo.setDate(weekAgo.getDate() - 7);
 
     return userWithdraws.filter((tx) => {
-      if (methodFilter === 'E-Wallet') {
-        const isUsdt = tx.method.toLowerCase().includes('usdt');
-        if (isUsdt) return false;
-      } else if (methodFilter === 'USDT') {
-        if (!tx.method.toLowerCase().includes('usdt')) return false;
-      }
-
-      if (statusFilter === 'Completed' && tx.status !== TransactionStatus.COMPLETED) {
+      if (statusFilter === 'Approved' && tx.status !== TransactionStatus.COMPLETED) {
         return false;
       }
-      if (statusFilter === 'Processing' && tx.status !== TransactionStatus.PENDING) {
+      if (statusFilter === 'Pending' && tx.status !== TransactionStatus.PENDING) {
+        return false;
+      }
+      if (statusFilter === 'Rejected' && tx.status !== TransactionStatus.REJECTED) {
         return false;
       }
       if (dateFilter === 'Today' && !tx.timestamp.startsWith(todayStr)) {
@@ -52,7 +46,7 @@ export const WithdrawHistoryPage: React.FC = () => {
       }
       return true;
     });
-  }, [transactions, methodFilter, statusFilter, dateFilter]);
+  }, [transactions, statusFilter, dateFilter]);
 
   const handleCopyOrder = (orderNo: string) => {
     navigator.clipboard?.writeText(orderNo).catch(() => {});
@@ -77,56 +71,7 @@ export const WithdrawHistoryPage: React.FC = () => {
       </header>
 
       <div className="max-w-4xl mx-auto px-3.5 pt-3 space-y-3">
-        {/* Method Filter Tabs: All / E-Wallet / USDT matching WA0018 */}
-        <div className="grid grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => setMethodFilter('All')}
-            className={`px-3 py-2.5 rounded-lg text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer border ${
-              methodFilter === 'All'
-                ? 'bg-gradient-to-r from-[#F2C94C] to-[#DB9F1D] text-white font-semibold border-[#FFE48A]/50 shadow-sm'
-                : 'bg-[#0C1338] text-[#DCE7FF] border-[#1D2C73]'
-            }`}
-          >
-            <LayoutGrid className="w-4 h-4" />
-            <span>All</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMethodFilter('E-Wallet')}
-            className={`px-3 py-2.5 rounded-lg text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer border ${
-              methodFilter === 'E-Wallet'
-                ? 'bg-gradient-to-r from-[#F2C94C] to-[#DB9F1D] text-white font-semibold border-[#FFE48A]/50 shadow-sm'
-                : 'bg-[#0C1338] text-[#DCE7FF] border-[#1D2C73]'
-            }`}
-          >
-            <span className="w-5 h-5 rounded bg-[#2563EB] flex items-center justify-center shrink-0">
-              <Wallet className="w-3.5 h-3.5 text-[#FFD13B]" />
-            </span>
-            <span>E-Wallet</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMethodFilter('USDT')}
-            className={`px-3 py-2.5 rounded-lg text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer border ${
-              methodFilter === 'USDT'
-                ? 'bg-gradient-to-r from-[#F2C94C] to-[#DB9F1D] text-white font-semibold border-[#FFE48A]/50 shadow-sm'
-                : 'bg-[#0C1338] text-[#DCE7FF] border-[#1D2C73]'
-            }`}
-          >
-            <img
-              src="/assets/icons/pay_usdt.png"
-              alt=""
-              aria-hidden="true"
-              className="w-5 h-5 rounded-full object-cover shrink-0"
-            />
-            <span>{WithdrawMethod.USDT}</span>
-          </button>
-        </div>
-
-        {/* Status & Date Filter Dropdown Row */}
+        {/* Status & Date Filter Dropdown Row (E-Wallet & USDT filters removed) */}
         <div className="grid grid-cols-2 gap-2.5">
           <div className="relative">
             <select
@@ -135,8 +80,9 @@ export const WithdrawHistoryPage: React.FC = () => {
               className="w-full appearance-none rounded-lg bg-[#0C1338] border border-[#1D2C73] px-3.5 py-2.5 text-[13.5px] text-slate-200 focus:outline-none cursor-pointer"
             >
               <option value="All">All</option>
-              <option value="Completed">Completed</option>
-              <option value="Processing">Processing</option>
+              <option value="Approved">Approved</option>
+              <option value="Pending">Pending</option>
+              <option value="Rejected">Rejected</option>
             </select>
             <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8B98C7]" />
           </div>
@@ -170,7 +116,7 @@ export const WithdrawHistoryPage: React.FC = () => {
           <div className="space-y-3">
             {withdrawRecords.map((tx) => {
               const isCompleted = tx.status === TransactionStatus.COMPLETED;
-              const displayType = tx.method.toLowerCase().includes('usdt') ? 'USDT' : 'E-Wallet';
+              const isRejected = tx.status === TransactionStatus.REJECTED;
               return (
                 <div
                   key={tx.id}
@@ -181,11 +127,15 @@ export const WithdrawHistoryPage: React.FC = () => {
                       Withdraw
                     </span>
                     <span
-                      className={`text-[14px] font-medium ${
-                        isCompleted ? 'text-[#25C16F]' : 'text-[#FFD13B]'
+                      className={`text-[13px] font-bold px-2.5 py-0.5 rounded-md border ${
+                        isCompleted
+                          ? 'text-[#25C16F] bg-emerald-500/15 border-emerald-400/40'
+                          : isRejected
+                            ? 'text-[#FF5B5B] bg-rose-500/15 border-rose-400/40'
+                            : 'text-[#FFD13B] bg-amber-500/15 border-amber-400/40'
                       }`}
                     >
-                      {isCompleted ? 'Completed' : 'Processing'}
+                      {isCompleted ? 'Approved' : isRejected ? 'Rejected' : 'Pending'}
                     </span>
                   </div>
 
@@ -202,8 +152,8 @@ export const WithdrawHistoryPage: React.FC = () => {
                     </div>
 
                     <div className="flex items-center justify-between">
-                      <span className="text-[#9BA8D6]">Type</span>
-                      <span className="text-slate-200">{displayType}</span>
+                      <span className="text-[#9BA8D6]">Method</span>
+                      <span className="text-slate-200">{tx.method}</span>
                     </div>
 
                     <div className="flex items-center justify-between">

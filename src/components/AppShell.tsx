@@ -23,6 +23,7 @@ interface AppShellProps {
   children: React.ReactNode;
   showBack?: boolean;
   headerTitle?: string;
+  headerRight?: React.ReactNode;
   hideTopActions?: boolean;
 }
 
@@ -81,6 +82,7 @@ export const AppShell: React.FC<AppShellProps> = ({
   children,
   showBack = false,
   headerTitle,
+  headerRight,
   hideTopActions = false,
 }) => {
   const navigate = useNavigate();
@@ -222,7 +224,11 @@ export const AppShell: React.FC<AppShellProps> = ({
                 <ChevronLeft className="w-5 h-5 stroke-[2.75] text-white -ml-0.5" />
               </button>
               <h1 className="text-[16px] font-semibold text-white tracking-wide">{headerTitle}</h1>
-              <span className="w-[38px]" aria-hidden="true" />
+              {headerRight ? (
+                <div className="flex items-center justify-end">{headerRight}</div>
+              ) : (
+                <span className="w-[38px]" aria-hidden="true" />
+              )}
             </div>
           </header>
         ) : (

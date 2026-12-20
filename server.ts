@@ -126,6 +126,7 @@ interface GiftCodeRecord {
   code: string;
   amount: number;
   maxUses: number;
+  turnoverMultiplier?: number;
   usedBy: string[];
   active: boolean;
   note?: string;
@@ -298,11 +299,12 @@ function getTurnover(userId: string): { required: number; completed: number; rem
   return { required, completed, remaining };
 }
 
-function addRequiredTurnover(userId: string, baseAmount: number) {
+function addRequiredTurnover(userId: string, baseAmount: number, multiplier = 2) {
   if (!store.userTurnover) store.userTurnover = {};
   const prev = store.userTurnover[userId] || { required: 0, completed: 0 };
+  const safeMult = Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 2;
   store.userTurnover[userId] = {
-    required: Number((prev.required + baseAmount * 2).toFixed(2)),
+    required: Number((prev.required + baseAmount * safeMult).toFixed(2)),
     completed: Number(prev.completed.toFixed(2)),
   };
   void syncPlatformKeyToSupabase('user_turnover', store.userTurnover);
@@ -1101,7 +1103,7 @@ function buildAdminOverview() {
         deviceId: reg?.deviceId || null,
       };
     }),
-    transactions: store.transactions.slice(0, 200).map((t) => {
+    transactions: store.transactions.slice(0, 500).map((t) => {
       const owner = userById.get(t.userId);
       return {
         ...t,
@@ -1109,7 +1111,7 @@ function buildAdminOverview() {
         phone: owner?.phone || '',
       };
     }),
-    bets: store.bets.slice(0, 200).map((b) => {
+    bets: store.bets.slice(0, 500).map((b) => {
       const owner = userById.get(b.userId);
       return {
         ...b,
@@ -1670,8 +1672,14 @@ async function startServer() {
 
     gift.usedBy.push(user.id);
     const reward = Number(Number(gift.amount).toFixed(2));
+    const turnoverMult =
+      typeof gift.turnoverMultiplier === 'number' && Number.isFinite(gift.turnoverMultiplier) && gift.turnoverMultiplier >= 0
+        ? gift.turnoverMultiplier
+        : 2;
     user.balance = Number((user.balance + reward).toFixed(2));
-    addRequiredTurnover(user.id, reward);
+    if (turnoverMult > 0) {
+      addRequiredTurnover(user.id, reward, turnoverMult);
+    }
 
     const tx: StoredTransaction = {
       id: makeOrderNo('GFT'),
@@ -1681,7 +1689,10 @@ async function startServer() {
       amount: reward,
       status: 'Completed',
       timestamp: formatNowTs(),
-      note: `Gift code redeemed · 2x turnover (৳${(reward * 2).toFixed(2)}) added`,
+      note:
+        turnoverMult > 0
+          ? `Gift code redeemed · ${turnoverMult}x turnover (৳${(reward * turnoverMult).toFixed(2)}) added`
+          : 'Gift code redeemed · No turnover required',
     };
     store.transactions.unshift(tx);
     scheduleLocalSave();
@@ -2386,6 +2397,11 @@ async function startServer() {
   app.post('/api/admin/gift-codes', requireAdmin, (req, res) => {
     const amount = Number(req.body?.amount);
     const maxUses = Math.max(1, Math.min(10_000, Math.floor(Number(req.body?.maxUses || 1))));
+    const rawMult = req.body?.turnoverMultiplier;
+    const turnoverMultiplier =
+      rawMult !== undefined && rawMult !== '' && Number.isFinite(Number(rawMult))
+        ? Math.max(0, Math.min(50, Number(Number(rawMult).toFixed(2))))
+        : 2;
     const note = String(req.body?.note || '').slice(0, 120);
     let code = String(req.body?.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
 
@@ -2407,6 +2423,7 @@ async function startServer() {
       code,
       amount: Number(amount.toFixed(2)),
       maxUses,
+      turnoverMultiplier,
       usedBy: [],
       active: true,
       note,

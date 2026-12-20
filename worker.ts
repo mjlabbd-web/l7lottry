@@ -440,6 +440,7 @@ interface GiftCodeRecord {
   code: string;
   amount: number;
   maxUses: number;
+  turnoverMultiplier?: number;
   usedBy: string[];
   active: boolean;
   note?: string;
@@ -463,11 +464,17 @@ function calcTurnover(map: Record<string, UserTurnoverEntry>, userId: string) {
   return { required, completed, remaining };
 }
 
-async function addRequiredTurnoverW(supa: SupabaseClient, userId: string, baseAmount: number) {
+async function addRequiredTurnoverW(
+  supa: SupabaseClient,
+  userId: string,
+  baseAmount: number,
+  multiplier = 2
+) {
   const map = await getTurnoverMap(supa);
   const prev = map[userId] || { required: 0, completed: 0 };
+  const safeMult = Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 2;
   map[userId] = {
-    required: Number((Number(prev.required || 0) + baseAmount * 2).toFixed(2)),
+    required: Number((Number(prev.required || 0) + baseAmount * safeMult).toFixed(2)),
     completed: Number(Number(prev.completed || 0).toFixed(2)),
   };
   await setStateKey(supa, 'user_turnover', map);
@@ -1344,11 +1351,20 @@ export default {
         await setStateKey(supa, 'gift_codes', { codes });
 
         const reward = Number(Number(gift.amount).toFixed(2));
+        const turnoverMult =
+          typeof gift.turnoverMultiplier === 'number' &&
+          Number.isFinite(gift.turnoverMultiplier) &&
+          gift.turnoverMultiplier >= 0
+            ? gift.turnoverMultiplier
+            : 2;
         const nextBalance = Number((Number(freshUser.balance) + reward).toFixed(2));
         await supa.from('l7_users').update({ balance: nextBalance }).eq('id', user.id);
 
         const txId = makeOrderNo('GFT');
-        const note = `Gift code redeemed · 2x turnover (৳${(reward * 2).toFixed(2)}) added`;
+        const note =
+          turnoverMult > 0
+            ? `Gift code redeemed · ${turnoverMult}x turnover (৳${(reward * turnoverMult).toFixed(2)}) added`
+            : 'Gift code redeemed · No turnover required';
         await supa.from('l7_transactions').insert({
           id: txId,
           user_id: user.id,
@@ -1359,7 +1375,10 @@ export default {
           note,
         });
 
-        const t = await addRequiredTurnoverW(supa, user.id, reward);
+        const t =
+          turnoverMult > 0
+            ? await addRequiredTurnoverW(supa, user.id, reward, turnoverMult)
+            : calcTurnover(await getTurnoverMap(supa), user.id);
         await bumpAdminTick(supa);
 
         return json({
@@ -1659,8 +1678,8 @@ export default {
       if (pathname === '/api/admin/overview' && request.method === 'GET') {
         const [usersRes, txRes, betRes, siteRaw, wingoOverrides, lotteryOverrides, ipRegistry, crashControl, giftRaw, turnoverMap] = await Promise.all([
           supa.from('l7_users').select('*').order('created_at', { ascending: false }),
-          supa.from('l7_transactions').select('*').order('created_at', { ascending: false }).limit(200),
-          supa.from('l7_bets').select('*').order('created_at', { ascending: false }).limit(200),
+          supa.from('l7_transactions').select('*').order('created_at', { ascending: false }).limit(500),
+          supa.from('l7_bets').select('*').order('created_at', { ascending: false }).limit(500),
           getStateKey<Partial<SiteSettings>>(supa, 'site_settings', {}),
           getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(supa, 'wingo_overrides', {}),
           getStateKey<LotteryOverridesMap>(supa, 'lottery_overrides', {}),
@@ -2054,6 +2073,11 @@ export default {
       if (pathname === '/api/admin/gift-codes' && request.method === 'POST') {
         const amount = Number(body.amount);
         const maxUses = Math.max(1, Math.min(10_000, Math.floor(Number(body.maxUses || 1))));
+        const rawMult = body.turnoverMultiplier;
+        const turnoverMultiplier =
+          rawMult !== undefined && rawMult !== '' && Number.isFinite(Number(rawMult))
+            ? Math.max(0, Math.min(50, Number(Number(rawMult).toFixed(2))))
+            : 2;
         const note = String(body.note || '').slice(0, 120);
         let code = String(body.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
         if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) {
@@ -2074,6 +2098,7 @@ export default {
           code,
           amount: Number(amount.toFixed(2)),
           maxUses,
+          turnoverMultiplier,
           usedBy: [],
           active: true,
           note,

@@ -82,6 +82,7 @@ export interface GiftCodeRecord {
   code: string;
   amount: number;
   maxUses: number;
+  turnoverMultiplier?: number;
   usedBy: string[];
   active: boolean;
   note?: string;
