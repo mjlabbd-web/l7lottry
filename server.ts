@@ -352,13 +352,39 @@ function getTurnover(userId: string): { required: number; completed: number; rem
   return { required, completed, remaining };
 }
 
-function addRequiredTurnover(userId: string, baseAmount: number, multiplier = 2) {
+const ADMIN_NOTE_MARKER = ' | Admin Note: ';
+
+function extractAdminNote(note: string | null | undefined): string {
+  const raw = String(note || '');
+  const idx = raw.lastIndexOf(ADMIN_NOTE_MARKER);
+  if (idx !== -1) return raw.slice(idx + ADMIN_NOTE_MARKER.length).trim();
+  if (raw.startsWith('Admin Note: ')) return raw.slice('Admin Note: '.length).trim();
+  return '';
+}
+
+function applyAdminNoteToNote(existingNote: string | null | undefined, adminNote: string): string {
+  const raw = String(existingNote || '');
+  const idx = raw.lastIndexOf(ADMIN_NOTE_MARKER);
+  const base =
+    idx !== -1
+      ? raw.slice(0, idx).trim()
+      : raw.startsWith('Admin Note: ')
+        ? ''
+        : raw.trim();
+  if (!adminNote) return base;
+  return base ? `${base}${ADMIN_NOTE_MARKER}${adminNote}` : `Admin Note: ${adminNote}`;
+}
+
+function addRequiredTurnover(userId: string, baseAmount: number, multiplier = 1) {
   if (!store.userTurnover) store.userTurnover = {};
   const prev = store.userTurnover[userId] || { required: 0, completed: 0 };
-  const safeMult = Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 2;
+  const safeMult = Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 1;
+  const prevReq = Number(prev.required || 0);
+  const prevComp = Number(prev.completed || 0);
+  const baseRequired = Math.max(prevReq, prevComp);
   store.userTurnover[userId] = {
-    required: Number((prev.required + baseAmount * safeMult).toFixed(2)),
-    completed: Number(prev.completed.toFixed(2)),
+    required: Number((baseRequired + baseAmount * safeMult).toFixed(2)),
+    completed: Number(prevComp.toFixed(2)),
   };
   void syncPlatformKeyToSupabase('user_turnover', store.userTurnover);
 }
@@ -781,7 +807,7 @@ async function hydrateFromSupabase() {
         status: String(t.status || 'Completed'),
         timestamp: String(t.created_at || formatNowTs()),
         note: String(t.note || ''),
-        remark: t.remark ? String(t.remark) : undefined,
+        remark: t.remark ? String(t.remark) : extractAdminNote(String(t.note || '')) || undefined,
       }));
     }
 
@@ -1930,7 +1956,7 @@ async function startServer() {
     if (turnover.remaining > 0) {
       res.status(400).json({
         ok: false,
-        error: `You need To turnover 2x (Completed: ৳${turnover.completed.toFixed(2)}, Remaining: ৳${turnover.remaining.toFixed(2)})`,
+        error: `টার্নওভার সম্পূর্ণ হয়নি! (Completed: ৳${turnover.completed.toFixed(2)}, Target: ৳${turnover.required.toFixed(2)}, Remaining: ৳${turnover.remaining.toFixed(2)})`,
       });
       return;
     }
@@ -2579,7 +2605,7 @@ async function startServer() {
       if (req.body?.countAsDeposit && amount > 0) {
         user.hasDeposited = true;
         user.totalDeposit = Number((user.totalDeposit + amount).toFixed(2));
-        addRequiredTurnover(user.id, amount, 2);
+        addRequiredTurnover(user.id, amount, 1);
       }
     } else if (mode === 'deduct') {
       const nextBal = Math.max(0, Number((user.balance - amount).toFixed(2)));
@@ -2701,16 +2727,33 @@ async function startServer() {
       res.status(400).json({ ok: false, error: 'Invalid status.' });
       return;
     }
+    const adminNote = String(req.body?.note ?? req.body?.remark ?? '').trim().slice(0, 300);
+    const hasAdminNoteField = req.body?.note !== undefined || req.body?.remark !== undefined;
     const prevStatus = tx.status;
+
     if (prevStatus === nextStatus) {
+      if (hasAdminNoteField && adminNote) {
+        tx.remark = adminNote;
+        tx.note = applyAdminNoteToNote(tx.note, adminNote);
+        scheduleLocalSave();
+        void syncTxToSupabase(tx);
+        void syncPlatformKeyToSupabase('admin_tick', { at: Date.now() });
+        const existingOwner = store.users.find((u) => u.id === tx.userId);
+        if (existingOwner) broadcastUserUpdate(existingOwner);
+        broadcastAdminRefresh();
+      }
       res.json({ ok: true, transaction: tx });
       return;
     }
     tx.status = nextStatus;
+    if (adminNote) {
+      tx.remark = adminNote;
+      tx.note = applyAdminNoteToNote(tx.note, adminNote);
+    }
 
     const owner = store.users.find((u) => u.id === tx.userId);
 
-    // Approve pending Deposit -> credit balance immediately, add 2x turnover, and auto-credit First Deposit Bonus once
+    // Approve pending Deposit -> credit balance immediately, add 1x deposit amount turnover, and auto-credit First Deposit Bonus once
     if (tx.type === 'Deposit' && prevStatus === 'Pending' && nextStatus === 'Completed' && owner) {
       const credited = Number((tx.receivedAmount ?? tx.amount).toFixed(2));
       const baseDeposit = Number(tx.amount);
@@ -2724,7 +2767,7 @@ async function startServer() {
       owner.balance = Number((owner.balance + credited + (matchedTier ? matchedTier.bonus : 0)).toFixed(2));
       owner.totalDeposit = Number((owner.totalDeposit + credited).toFixed(2));
       owner.hasDeposited = true;
-      addRequiredTurnover(owner.id, Math.max(baseDeposit, credited), 2);
+      addRequiredTurnover(owner.id, Math.max(baseDeposit, credited), 1);
 
       if (matchedTier) {
         const record: FirstDepositBonusRecord = {
@@ -2758,6 +2801,8 @@ async function startServer() {
       owner.balance = Number((owner.balance + tx.amount).toFixed(2));
       owner.totalWithdraw = Math.max(0, Number((owner.totalWithdraw - tx.amount).toFixed(2)));
       void syncUserToSupabase(owner);
+      broadcastUserUpdate(owner);
+    } else if (owner && (prevStatus !== nextStatus)) {
       broadcastUserUpdate(owner);
     }
 

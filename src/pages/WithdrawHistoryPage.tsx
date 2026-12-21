@@ -176,10 +176,27 @@ export const WithdrawHistoryPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-500">Remarks</span>
-                      <span className="text-slate-600 text-[12.5px]">{tx.remark || ''}</span>
-                    </div>
+                    {tx.remark ? (
+                      <div
+                        className={`rounded-lg border px-3 py-2 text-[12.5px] leading-snug ${
+                          isRejected
+                            ? 'bg-rose-50 border-rose-200 text-rose-800'
+                            : isCompleted
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                              : 'bg-amber-50 border-amber-200 text-amber-800'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold opacity-80 mb-0.5">
+                          Admin Note
+                        </div>
+                        <div className="font-medium break-words">{tx.remark}</div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-500">Remarks</span>
+                        <span className="text-slate-400 text-[12.5px]">—</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               );

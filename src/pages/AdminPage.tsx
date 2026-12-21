@@ -49,6 +49,7 @@ import {
   GiftCodeRecord,
   HomeBannerItem,
   LotteryOverridesMap,
+  ServerTransaction,
   SiteSettings,
 } from '../types/admin';
 import { DemoBet, TransactionRecord, WinGoMode } from '../types/platform';
@@ -369,6 +370,14 @@ export const AdminPage: React.FC = () => {
   const [marketShowAllPending, setMarketShowAllPending] = useState(false);
   const [financeFilter, setFinanceFilter] = useState<'All' | 'Pending' | 'Deposit' | 'Withdraw'>('All');
   const [gameHistoryFilter, setGameHistoryFilter] = useState<'All' | 'Aviator' | 'Slot'>('All');
+
+  // Approve / Reject Note Modal state
+  const [txDecision, setTxDecision] = useState<{
+    tx: ServerTransaction;
+    status: 'Completed' | 'Rejected';
+  } | null>(null);
+  const [txDecisionNote, setTxDecisionNote] = useState('');
+  const [txDecisionBusy, setTxDecisionBusy] = useState(false);
 
   const [newBannerTo, setNewBannerTo] = useState('/activity');
   const [savingSite, setSavingSite] = useState(false);
@@ -800,18 +809,39 @@ export const AdminPage: React.FC = () => {
     await fetchOverview();
   };
 
-  const handleTxStatus = async (txId: string, status: 'Completed' | 'Rejected') => {
-    const res = await apiRequest(`/api/admin/transactions/${txId}/status`, {
-      method: 'POST',
-      authScope: 'admin',
-      body: JSON.stringify({ status }),
-    });
-    if (!res.ok) {
-      showToast(res.error || 'Failed to update transaction', 'error');
-      return;
+  const openTxDecision = (tx: ServerTransaction, status: 'Completed' | 'Rejected') => {
+    setTxDecision({ tx, status });
+    setTxDecisionNote(tx.remark || '');
+  };
+
+  const handleTxStatus = async (
+    txId: string,
+    status: 'Completed' | 'Rejected',
+    note?: string
+  ) => {
+    setTxDecisionBusy(true);
+    try {
+      const res = await apiRequest(`/api/admin/transactions/${txId}/status`, {
+        method: 'POST',
+        authScope: 'admin',
+        body: JSON.stringify({ status, note: (note || '').trim() }),
+      });
+      if (!res.ok) {
+        showToast(res.error || 'Failed to update transaction', 'error');
+        return;
+      }
+      showToast(
+        note?.trim()
+          ? `Transaction marked ${status} with note`
+          : `Transaction marked ${status}`,
+        'success'
+      );
+      setTxDecision(null);
+      setTxDecisionNote('');
+      await fetchOverview();
+    } finally {
+      setTxDecisionBusy(false);
     }
-    showToast(`Transaction marked ${status}`, 'success');
-    await fetchOverview();
   };
 
   const handleGenerateGiftCode = async (e: React.FormEvent) => {
@@ -1897,6 +1927,11 @@ export const AdminPage: React.FC = () => {
                               <div className="text-[10px] text-amber-300 font-mono-num">{t.channel}</div>
                             )}
                             {t.note && <div className="text-[10px] text-slate-400 max-w-[260px] break-words">{t.note}</div>}
+                            {t.remark && (
+                              <div className="mt-1 inline-block rounded bg-amber-500/15 border border-amber-400/30 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 max-w-[260px] break-words">
+                                User Note: {t.remark}
+                              </div>
+                            )}
                             <div className="text-[10px] text-slate-500 font-mono-num">{t.timestamp}</div>
                           </td>
                           <td className="py-2.5 pr-3 font-mono-num font-black text-white">
@@ -1913,7 +1948,7 @@ export const AdminPage: React.FC = () => {
                               <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => void handleTxStatus(t.id, 'Completed')}
+                                  onClick={() => openTxDecision(t, 'Completed')}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/25 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-600/40 text-[11px] font-bold cursor-pointer"
                                 >
                                   <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1921,7 +1956,7 @@ export const AdminPage: React.FC = () => {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => void handleTxStatus(t.id, 'Rejected')}
+                                  onClick={() => openTxDecision(t, 'Rejected')}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600/25 border border-rose-400/40 text-rose-300 hover:bg-rose-600/40 text-[11px] font-bold cursor-pointer"
                                 >
                                   <XCircle className="w-3.5 h-3.5" />
@@ -1929,7 +1964,15 @@ export const AdminPage: React.FC = () => {
                                 </button>
                               </div>
                             ) : (
-                              <span className="text-slate-600">—</span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openTxDecision(t, t.status === 'Rejected' ? 'Rejected' : 'Completed')
+                                }
+                                className="px-2 py-1 rounded-lg bg-[#070D29] border border-[#1E317A] text-[10px] font-semibold text-sky-300 hover:text-white cursor-pointer"
+                              >
+                                {t.remark ? 'Edit Note' : 'Add Note'}
+                              </button>
                             )}
                           </td>
                         </tr>
@@ -2720,6 +2763,11 @@ export const AdminPage: React.FC = () => {
                         <div>{t.method}</div>
                         {t.channel && <div className="text-[10px] text-amber-300/90 font-mono-num">{t.channel}</div>}
                         {t.note && <div className="text-[10px] text-slate-500">{t.note}</div>}
+                        {t.remark && (
+                          <div className="mt-1 inline-block rounded bg-amber-500/15 border border-amber-400/30 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 max-w-[240px] break-words">
+                            User Note: {t.remark}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 pr-3 font-mono-num font-bold text-white">
                         ৳{Number(t.amount).toFixed(2)}
@@ -2733,21 +2781,31 @@ export const AdminPage: React.FC = () => {
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => void handleTxStatus(t.id, 'Completed')}
+                              onClick={() => openTxDecision(t, 'Completed')}
                               className="p-1.5 rounded bg-emerald-600/25 text-emerald-300 hover:bg-emerald-600/40 cursor-pointer"
-                              title={t.type === 'Deposit' ? 'Approve & Credit Balance' : 'Approve Withdrawal'}
+                              title={t.type === 'Deposit' ? 'Approve & Credit Balance (with note)' : 'Approve Withdrawal (with note)'}
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
-                              onClick={() => void handleTxStatus(t.id, 'Rejected')}
+                              onClick={() => openTxDecision(t, 'Rejected')}
                               className="p-1.5 rounded bg-rose-600/25 text-rose-300 hover:bg-rose-600/40 cursor-pointer"
-                              title={t.type === 'Deposit' ? 'Reject Deposit' : 'Reject & Refund'}
+                              title={t.type === 'Deposit' ? 'Reject Deposit (with note)' : 'Reject & Refund (with note)'}
                             >
                               <XCircle className="w-3.5 h-3.5" />
                             </button>
                           </div>
+                        ) : t.type === 'Withdraw' || t.type === 'Deposit' ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openTxDecision(t, t.status === 'Rejected' ? 'Rejected' : 'Completed')
+                            }
+                            className="px-2 py-1 rounded bg-[#070D29] border border-[#1E317A] text-[10px] font-semibold text-sky-300 hover:text-white cursor-pointer"
+                          >
+                            {t.remark ? 'Edit Note' : 'Note'}
+                          </button>
                         ) : (
                           <span className="text-slate-600">—</span>
                         )}
@@ -2963,6 +3021,147 @@ export const AdminPage: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Approve / Reject Deposit & Withdraw Note Modal */}
+      {txDecision && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0C1540] border border-[#24398C] p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-base font-extrabold text-white">
+                {txDecision.tx.status === 'Pending'
+                  ? txDecision.status === 'Completed'
+                    ? `Approve ${txDecision.tx.type}`
+                    : `Reject ${txDecision.tx.type}`
+                  : `Admin Note · ${txDecision.tx.type}`}
+              </h3>
+              <span
+                className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
+                  txDecision.status === 'Completed'
+                    ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                    : 'bg-rose-500/20 border-rose-400/40 text-rose-300'
+                }`}
+              >
+                {txDecision.status === 'Completed' ? 'Approve' : 'Reject'}
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-[#070D29] border border-[#1E317A] p-3 text-xs space-y-1 text-slate-300">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">User</span>
+                <span className="font-bold text-white">
+                  {txDecision.tx.username || 'User'} ({txDecision.tx.userId})
+                </span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Order No</span>
+                <span className="font-mono-num text-sky-300">{txDecision.tx.id}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">Amount</span>
+                <span className="font-mono-num font-black text-white">
+                  ৳{Number(txDecision.tx.amount).toFixed(2)}
+                </span>
+              </div>
+              {txDecision.tx.channel && (
+                <div className="text-[11px] text-amber-300 font-mono-num break-words pt-1 border-t border-white/5">
+                  {txDecision.tx.channel}
+                </div>
+              )}
+            </div>
+
+            {txDecision.tx.status === 'Pending' && (
+              <p className="text-[11px] text-slate-300 leading-snug">
+                {txDecision.tx.type === 'Deposit' && txDecision.status === 'Completed'
+                  ? 'Approve করলে ইউজারের ব্যালেন্স যোগ হবে এবং ডিপোজিট এমাউন্টের সমপরিমাণ (৳' +
+                    Number(txDecision.tx.receivedAmount ?? txDecision.tx.amount).toFixed(2) +
+                    ') টার্নওভার যোগ হবে।'
+                  : txDecision.tx.type === 'Withdraw' && txDecision.status === 'Rejected'
+                    ? 'Reject করলে ইউজারের উইথড্র টাকা অটোমেটিক ব্যালেন্সে রিফান্ড হবে।'
+                    : 'আপনি নিচে যে নোট লিখবেন তা ইউজারের হিস্ট্রি পেজে সাথে সাথে দেখা যাবে।'}
+              </p>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-sky-200 block">
+                Note for User (ইউজারের হিস্ট্রিতে দেখাবে)
+              </label>
+              <textarea
+                rows={3}
+                maxLength={300}
+                value={txDecisionNote}
+                onChange={(e) => setTxDecisionNote(e.target.value)}
+                placeholder={
+                  txDecision.status === 'Rejected'
+                    ? 'যেমন: TrxID সঠিক নয় / সঠিক তথ্য দিয়ে আবার আবেদন করুন'
+                    : 'যেমন: পেমেন্ট যাচাই সম্পন্ন, ব্যালেন্স যোগ করা হয়েছে'
+                }
+                className="w-full rounded-xl bg-[#070D29] border border-[#24398C] px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {(txDecision.status === 'Rejected'
+                  ? [
+                      'TrxID সঠিক নয়',
+                      'পেমেন্ট এখনো আসেনি',
+                      'ভুল নাম্বারে টাকা পাঠানো হয়েছে',
+                      'অসম্পূর্ণ তথ্য, আবার আবেদন করুন',
+                    ]
+                  : [
+                      'পেমেন্ট সফলভাবে যোগ করা হয়েছে',
+                      'উইথড্র টাকা পাঠানো হয়েছে',
+                    ]
+                ).map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setTxDecisionNote(preset)}
+                    className="px-2 py-1 rounded-lg bg-[#070D29] border border-[#1E317A] text-[10px] text-slate-300 hover:text-white hover:border-sky-400 cursor-pointer"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={txDecisionBusy}
+                onClick={() => {
+                  setTxDecision(null);
+                  setTxDecisionNote('');
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={txDecisionBusy}
+                onClick={() =>
+                  void handleTxStatus(
+                    txDecision.tx.id,
+                    txDecision.status,
+                    txDecisionNote
+                  )
+                }
+                className={`flex-1 py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
+                  txDecision.status === 'Completed'
+                    ? 'bg-emerald-600 hover:bg-emerald-500'
+                    : 'bg-rose-600 hover:bg-rose-500'
+                }`}
+              >
+                {txDecisionBusy
+                  ? 'Saving...'
+                  : txDecision.tx.status === 'Pending'
+                    ? txDecision.status === 'Completed'
+                      ? 'Confirm Approve'
+                      : 'Confirm Reject'
+                    : 'Save Note'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

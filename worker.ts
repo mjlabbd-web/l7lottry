@@ -576,18 +576,44 @@ function calcTurnover(map: Record<string, UserTurnoverEntry>, userId: string) {
   return { required, completed, remaining };
 }
 
+const ADMIN_NOTE_MARKER = ' | Admin Note: ';
+
+function extractAdminNote(note: string | null | undefined): string {
+  const raw = String(note || '');
+  const idx = raw.lastIndexOf(ADMIN_NOTE_MARKER);
+  if (idx !== -1) return raw.slice(idx + ADMIN_NOTE_MARKER.length).trim();
+  if (raw.startsWith('Admin Note: ')) return raw.slice('Admin Note: '.length).trim();
+  return '';
+}
+
+function applyAdminNoteToNote(existingNote: string | null | undefined, adminNote: string): string {
+  const raw = String(existingNote || '');
+  const idx = raw.lastIndexOf(ADMIN_NOTE_MARKER);
+  const base =
+    idx !== -1
+      ? raw.slice(0, idx).trim()
+      : raw.startsWith('Admin Note: ')
+        ? ''
+        : raw.trim();
+  if (!adminNote) return base;
+  return base ? `${base}${ADMIN_NOTE_MARKER}${adminNote}` : `Admin Note: ${adminNote}`;
+}
+
 async function addRequiredTurnoverW(
   supa: SupabaseClient,
   userId: string,
   baseAmount: number,
-  multiplier = 2
+  multiplier = 1
 ) {
   const map = await getTurnoverMap(supa);
   const prev = map[userId] || { required: 0, completed: 0 };
-  const safeMult = Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 2;
+  const safeMult = Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 1;
+  const prevReq = Number(prev.required || 0);
+  const prevComp = Number(prev.completed || 0);
+  const baseRequired = Math.max(prevReq, prevComp);
   map[userId] = {
-    required: Number((Number(prev.required || 0) + baseAmount * safeMult).toFixed(2)),
-    completed: Number(Number(prev.completed || 0).toFixed(2)),
+    required: Number((baseRequired + baseAmount * safeMult).toFixed(2)),
+    completed: Number(prevComp.toFixed(2)),
   };
   await setStateKey(supa, 'user_turnover', map);
   return calcTurnover(map, userId);
@@ -1223,7 +1249,7 @@ export default {
           status: t.status,
           timestamp: formatTs(t.created_at),
           note: t.note || '',
-          remark: t.remark || '',
+          remark: t.remark || extractAdminNote(t.note) || '',
         })),
         bets: (betRes.data || []).map((b) => ({
           id: b.id,
@@ -1435,6 +1461,7 @@ export default {
             status: t.status,
             timestamp: formatTs(t.created_at),
             note: t.note || '',
+            remark: t.remark || extractAdminNote(t.note) || '',
           })),
           bets: (betRes.data || []).map((b) => ({
             id: b.id,
@@ -1660,7 +1687,7 @@ export default {
           return json(
             {
               ok: false,
-              error: `You need To turnover 2x (Completed: ৳${t.completed.toFixed(2)}, Remaining: ৳${t.remaining.toFixed(2)})`,
+              error: `টার্নওভার সম্পূর্ণ হয়নি! (Completed: ৳${t.completed.toFixed(2)}, Target: ৳${t.required.toFixed(2)}, Remaining: ৳${t.remaining.toFixed(2)})`,
             },
             400
           );
@@ -2123,6 +2150,7 @@ export default {
             status: t.status,
             timestamp: formatTs(t.created_at),
             note: t.note || '',
+            remark: t.remark || extractAdminNote(t.note) || '',
           })),
           bets: bets.map((b) => ({
             id: b.id,
@@ -2325,7 +2353,7 @@ export default {
 
           const updatedTurnover =
             mode === 'add' && body.countAsDeposit && amt > 0
-              ? await addRequiredTurnoverW(supa, u.id, amt, 2)
+              ? await addRequiredTurnoverW(supa, u.id, amt, 1)
               : calcTurnover(await getTurnoverMap(supa), u.id);
 
           await supa.from('l7_transactions').insert({
@@ -2387,6 +2415,7 @@ export default {
                 status: t.status,
                 timestamp: formatTs(t.created_at),
                 note: t.note || '',
+                remark: t.remark || extractAdminNote(t.note) || '',
               })),
               bets: (betRes.data || []).map((b) => ({
                 id: b.id,
@@ -2413,22 +2442,52 @@ export default {
         if (!['Completed', 'Rejected', 'Pending'].includes(status)) {
           return json({ ok: false, error: 'Invalid status.' }, 400);
         }
+        const adminNote = String(body.note ?? body.remark ?? '').trim().slice(0, 300);
         const { data: tx } = await supa.from('l7_transactions').select('*').eq('id', txId).maybeSingle();
         if (!tx) return json({ ok: false, error: 'Transaction not found.' }, 404);
-        if (tx.status === status) return json({ ok: true });
 
-        const { data: lockedRow } = await supa
+        const nextNote = adminNote ? applyAdminNoteToNote(tx.note, adminNote) : tx.note;
+        if (tx.status === status) {
+          if (adminNote) {
+            const upd = await supa
+              .from('l7_transactions')
+              .update({ note: nextNote, remark: adminNote })
+              .eq('id', txId);
+            if (upd.error) {
+              await supa.from('l7_transactions').update({ note: nextNote }).eq('id', txId);
+            }
+            await bumpAdminTick(supa);
+          }
+          return json({ ok: true });
+        }
+
+        const patch: Record<string, unknown> = { status };
+        if (adminNote) {
+          patch.note = nextNote;
+          patch.remark = adminNote;
+        }
+        let { data: lockedRow, error: lockErr } = await supa
           .from('l7_transactions')
-          .update({ status })
+          .update(patch)
           .eq('id', txId)
           .eq('status', tx.status)
           .select('id')
           .maybeSingle();
+        if (lockErr && adminNote) {
+          const fallback = await supa
+            .from('l7_transactions')
+            .update({ status, note: nextNote })
+            .eq('id', txId)
+            .eq('status', tx.status)
+            .select('id')
+            .maybeSingle();
+          lockedRow = fallback.data;
+        }
         if (!lockedRow) {
           return json({ ok: false, error: 'Transaction status already updated.' }, 409);
         }
 
-        // Approve pending Deposit -> credit balance immediately, add 2x turnover, and auto-credit First Deposit Bonus once
+        // Approve pending Deposit -> credit balance immediately, add 1x deposit amount turnover, and auto-credit First Deposit Bonus once
         if (tx.type === 'Deposit' && tx.status === 'Pending' && status === 'Completed') {
           const { data: owner } = await supa
             .from('l7_users')
@@ -2453,7 +2512,7 @@ export default {
                 has_deposited: true,
               })
               .eq('id', tx.user_id);
-            await addRequiredTurnoverW(supa, tx.user_id, Math.max(baseDeposit, credited), 2);
+            await addRequiredTurnoverW(supa, tx.user_id, Math.max(baseDeposit, credited), 1);
 
             if (matchedTier) {
               fdbMap[tx.user_id] = {

@@ -806,7 +806,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (remTurnover > 0) {
         return {
           ok: false,
-          error: `You need To turnover 2x (Completed: ৳${compTurnover.toFixed(2)}, Remaining: ৳${remTurnover.toFixed(2)})`,
+          error: `টার্নওভার সম্পূর্ণ হয়নি! (Completed: ৳${compTurnover.toFixed(2)}, Target: ৳${reqTurnover.toFixed(2)}, Remaining: ৳${remTurnover.toFixed(2)})`,
         };
       }
       if (amount > balance) {

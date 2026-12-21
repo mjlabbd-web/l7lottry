@@ -286,7 +286,7 @@ export const WithdrawPage: React.FC = () => {
             >
               <div className="flex items-center justify-between gap-2 text-[12px] font-bold">
                 <span className={remainingTurnover > 0 ? 'text-amber-800' : 'text-emerald-700'}>
-                  You need To turnover 2x
+                  Turnover Requirement
                 </span>
                 <span
                   className={
@@ -321,7 +321,7 @@ export const WithdrawPage: React.FC = () => {
               </div>
               {remainingTurnover > 0 && (
                 <p className="text-[11px] text-amber-800 leading-snug">
-                  ডিপোজিট এর ২× (2x) এবং গিফট কোড এর ১৫× (15x) টার্নওভার সম্পূর্ণ হলেই উত্তোলন করতে পারবেন। বাকি আছে ৳{remainingTurnover.toFixed(2)}।
+                  প্রতিটি ডিপোজিটের সমপরিমাণ টার্নওভার (যেমন ৳৫০০ ডিপোজিট = ৳৫০০ বাজি) এবং গিফট কোডের নির্ধারিত টার্নওভার সম্পূর্ণ হলেই উত্তোলন করতে পারবেন। বাকি আছে ৳{remainingTurnover.toFixed(2)}।
                 </p>
               )}
             </div>
@@ -343,7 +343,7 @@ export const WithdrawPage: React.FC = () => {
             }`}
           >
             {remainingTurnover > 0
-              ? `You need To turnover 2x (৳${remainingTurnover.toFixed(2)} left)`
+              ? `Complete turnover first (৳${remainingTurnover.toFixed(2)} left)`
               : !activeCard
                 ? 'ব্যাংক কার্ড সেটআপ করুন'
                 : 'Withdraw'}
