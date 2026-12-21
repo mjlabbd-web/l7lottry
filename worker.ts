@@ -482,6 +482,26 @@ const VIP_TIERS: { level: number; targetBet: number; bonus: number }[] = [
 ];
 const VIP_MONTHLY_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 
+interface FirstDepositBonusRecord {
+  tier: number;
+  bonus: number;
+  depositAmount: number;
+  claimedAt: string;
+}
+
+const FIRST_DEPOSIT_BONUS_TIERS: { min: number; bonus: number }[] = [
+  { min: 1000, bonus: 50 },
+  { min: 500, bonus: 25 },
+  { min: 100, bonus: 5 },
+];
+
+function matchFirstDepositTierW(amount: number): { min: number; bonus: number } | null {
+  for (const tier of FIRST_DEPOSIT_BONUS_TIERS) {
+    if (amount >= tier.min) return tier;
+  }
+  return null;
+}
+
 function maskWalletNumberW(num: string): string {
   const digits = num.replace(/\D/g, '');
   if (digits.length < 7) return digits;
@@ -494,6 +514,12 @@ async function getBankCardsMapW(supa: SupabaseClient): Promise<Record<string, Ba
 
 async function getVipClaimsMapW(supa: SupabaseClient): Promise<Record<string, VipClaimsMap>> {
   return getStateKey<Record<string, VipClaimsMap>>(supa, 'vip_claims', {});
+}
+
+async function getFirstDepositBonusesMapW(
+  supa: SupabaseClient
+): Promise<Record<string, FirstDepositBonusRecord>> {
+  return getStateKey<Record<string, FirstDepositBonusRecord>>(supa, 'first_deposit_bonuses', {});
 }
 
 async function getTurnoverMap(supa: SupabaseClient): Promise<Record<string, UserTurnoverEntry>> {
@@ -548,7 +574,8 @@ function toSafeUser(
   u: UserRow,
   turnover?: { required: number; completed: number; remaining: number },
   bankCards?: BankCardEntry[],
-  vipClaims?: VipClaimsMap
+  vipClaims?: VipClaimsMap,
+  firstDepositBonus?: FirstDepositBonusRecord | null
 ) {
   return {
     id: u.id,
@@ -575,6 +602,7 @@ function toSafeUser(
       : {}),
     ...(bankCards ? { bankCards } : {}),
     ...(vipClaims ? { vipClaims } : {}),
+    ...(firstDepositBonus !== undefined ? { firstDepositBonus } : {}),
   };
 }
 
@@ -768,6 +796,57 @@ export default {
     // ---- Public Site Settings & Recent Draws ----
     if (pathname === '/api/site' && request.method === 'GET') {
       return json({ ok: true, ...(await buildPublicPayload(supa)) });
+    }
+
+    // ---- Public Live Winning Feed & Top Players (masked, no PII) ----
+    if (pathname === '/api/live-wins' && request.method === 'GET') {
+      if (!supa) {
+        return json({ ok: true, wins: [], topPlayers: [] });
+      }
+      const maskMember = (uid: string) => {
+        const clean = String(uid || '000').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+        return `Mem***${clean.slice(-3).padStart(3, '0')}`;
+      };
+      const { data: wonBets } = await supa
+        .from('l7_bets')
+        .select('id, user_id, mode, payout')
+        .eq('status', 'Won')
+        .gt('payout', 0)
+        .order('created_at', { ascending: false })
+        .limit(80);
+
+      const rows = (wonBets || []) as { id: string; user_id: string; mode: string; payout: number }[];
+      const wins = rows.slice(0, 20).map((b) => {
+        const modeLower = String(b.mode || '').toLowerCase();
+        const gameKey = modeLower.includes('k3')
+          ? 'k3'
+          : modeLower.includes('5d')
+            ? '5d'
+            : modeLower.includes('trx')
+              ? 'trx'
+              : modeLower.includes('crash') || modeLower.includes('aviator')
+                ? 'crash'
+                : modeLower.includes('slot') || modeLower.includes('ace')
+                  ? 'slot'
+                  : 'wingo';
+        return {
+          id: b.id,
+          user: maskMember(b.user_id),
+          amount: Number(Number(b.payout).toFixed(2)),
+          game: gameKey,
+        };
+      });
+
+      const totals = new Map<string, number>();
+      for (const b of rows) {
+        totals.set(b.user_id, (totals.get(b.user_id) || 0) + Number(b.payout));
+      }
+      const topPlayers = Array.from(totals.entries())
+        .map(([uid, amount]) => ({ user: maskMember(uid), amount: Number(amount.toFixed(2)) }))
+        .sort((a, b) => b.amount - a.amount)
+        .slice(0, 7);
+
+      return json({ ok: true, wins, topPlayers });
     }
 
     // ---- Lightweight SSE Endpoint (instant sync handled via Supabase Realtime on Workers) ----
@@ -1066,12 +1145,13 @@ export default {
       if (!auth || !supa) {
         return json({ ok: true, user: null, transactions: [], bets: [] });
       }
-      const [txRes, betRes, turnoverMap, bankCardsMap, vipClaimsMap] = await Promise.all([
+      const [txRes, betRes, turnoverMap, bankCardsMap, vipClaimsMap, fdbMap] = await Promise.all([
         supa.from('l7_transactions').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
         supa.from('l7_bets').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
         getTurnoverMap(supa),
         getBankCardsMapW(supa),
         getVipClaimsMapW(supa),
+        getFirstDepositBonusesMapW(supa),
       ]);
       return json({
         ok: true,
@@ -1079,7 +1159,8 @@ export default {
           auth.user,
           calcTurnover(turnoverMap, auth.user.id),
           bankCardsMap[auth.user.id] || [],
-          vipClaimsMap[auth.user.id] || {}
+          vipClaimsMap[auth.user.id] || {},
+          fdbMap[auth.user.id] || null
         ),
         impersonatedByAdmin: Boolean(auth.session.impersonatedByAdmin),
         transactions: (txRes.data || []).map((t) => ({
@@ -1137,18 +1218,47 @@ export default {
         return json({ ok: false, error: 'Password and Confirm Password do not match.' }, 400);
       }
 
-      const { data: existing } = await supa.from('l7_users').select('id').eq('phone', phone).maybeSingle();
-      if (existing) {
-        return json({ ok: false, error: 'This phone number is already registered.' }, 409);
+      const MAX_ACCOUNTS_PER_PHONE = 4;
+      const { data: existingPhoneRows } = await supa
+        .from('l7_users')
+        .select('id')
+        .eq('phone', phone);
+      if ((existingPhoneRows || []).length >= MAX_ACCOUNTS_PER_PHONE) {
+        return json(
+          {
+            ok: false,
+            error: `একটি ফোন নম্বর দিয়ে সর্বোচ্চ ${MAX_ACCOUNTS_PER_PHONE}টি অ্যাকাউন্ট নিবন্ধন করা যাবে।`,
+          },
+          409
+        );
       }
 
       const ipRegistry = await getStateKey<Record<string, IpRegistryEntry>>(supa, 'ip_registry', {});
       const existingEntries = Object.values(ipRegistry);
-      if (deviceId && deviceId !== 'dev_fallback' && existingEntries.some((e) => e.deviceId === deviceId)) {
-        return json({ ok: false, error: 'Only one account is allowed per device.' }, 403);
+      if (
+        deviceId &&
+        deviceId !== 'dev_fallback' &&
+        existingEntries.filter((e) => e.deviceId === deviceId).length >= MAX_ACCOUNTS_PER_PHONE
+      ) {
+        return json(
+          {
+            ok: false,
+            error: `একটি ডিভাইস থেকে সর্বোচ্চ ${MAX_ACCOUNTS_PER_PHONE}টি অ্যাকাউন্ট নিবন্ধন করা যাবে।`,
+          },
+          403
+        );
       }
-      if (!isLoopbackIpW(clientIp) && existingEntries.some((e) => e.ip === clientIp)) {
-        return json({ ok: false, error: 'Only one account is allowed per IP address.' }, 403);
+      if (
+        !isLoopbackIpW(clientIp) &&
+        existingEntries.filter((e) => e.ip === clientIp).length >= MAX_ACCOUNTS_PER_PHONE
+      ) {
+        return json(
+          {
+            ok: false,
+            error: `একটি IP থেকে সর্বোচ্চ ${MAX_ACCOUNTS_PER_PHONE}টি অ্যাকাউন্ট নিবন্ধন করা যাবে।`,
+          },
+          403
+        );
       }
 
       const id = String(100000 + safeRandomInt(900000));
@@ -1186,7 +1296,11 @@ export default {
 
       const token = await signToken(env, { sub: newUser.id, role: 'user' });
       return json(
-        { ok: true, user: toSafeUser(newUser, { required: 0, completed: 0, remaining: 0 }, [], {}), token },
+        {
+          ok: true,
+          user: toSafeUser(newUser, { required: 0, completed: 0, remaining: 0 }, [], {}, null),
+          token,
+        },
         201,
         { 'Set-Cookie': buildCookieHeader('l7_user_session', token, 60 * 60 * 24 * 7, request) }
       );
@@ -1203,8 +1317,15 @@ export default {
       const phone = String(body.phone || '').replace(/\s+/g, '');
       const password = String(body.password || '');
 
-      const { data: user } = await supa.from('l7_users').select('*').eq('phone', phone).maybeSingle();
-      if (!user || !(await verifyPassword(password, String(user.password_hash)))) {
+      const { data: phoneUsers } = await supa.from('l7_users').select('*').eq('phone', phone);
+      let user: UserRow | null = null;
+      for (const candidate of (phoneUsers || []) as UserRow[]) {
+        if (await verifyPassword(password, String(candidate.password_hash))) {
+          user = candidate;
+          break;
+        }
+      }
+      if (!user) {
         return json({ ok: false, error: 'Invalid phone number or password.' }, 401);
       }
       if (user.is_banned) {
@@ -1237,10 +1358,11 @@ export default {
         supa.from('l7_bets').select('*').eq('user_id', user.id).order('created_at', { ascending: false }).limit(100),
       ]);
 
-      const [turnoverMapL, bankCardsMapL, vipClaimsMapL] = await Promise.all([
+      const [turnoverMapL, bankCardsMapL, vipClaimsMapL, fdbMapL] = await Promise.all([
         getTurnoverMap(supa),
         getBankCardsMapW(supa),
         getVipClaimsMapW(supa),
+        getFirstDepositBonusesMapW(supa),
       ]);
       const token = await signToken(env, { sub: user.id, role: 'user' });
       return json(
@@ -1250,7 +1372,8 @@ export default {
             { ...(user as UserRow), last_login_at: nowIso },
             calcTurnover(turnoverMapL, user.id),
             bankCardsMapL[user.id] || [],
-            vipClaimsMapL[user.id] || {}
+            vipClaimsMapL[user.id] || {},
+            fdbMapL[user.id] || null
           ),
           token,
           transactions: (txRes.data || []).map((t) => ({
@@ -1395,6 +1518,12 @@ export default {
       }
 
       if (pathname === '/api/vip/claim' && request.method === 'POST') {
+        if (!user.has_deposited || Number(user.total_deposit || 0) <= 0) {
+          return json(
+            { ok: false, error: 'ডিপোজিট সম্পূর্ণ না করা পর্যন্ত কোনো বোনাস নেওয়া যাবে না।' },
+            400
+          );
+        }
         const level = Math.floor(Number(body.level));
         const tier = VIP_TIERS.find((t) => t.level === level);
         if (!tier) return json({ ok: false, error: 'Invalid VIP level.' }, 400);
@@ -1481,7 +1610,7 @@ export default {
           return json(
             {
               ok: false,
-              error: `উত্তোলনের আগে আরও ৳${t.remaining.toFixed(2)} বেটিং টার্নওভার সম্পূর্ণ করুন।`,
+              error: `You need To turnover 2x (Completed: ৳${t.completed.toFixed(2)}, Remaining: ৳${t.remaining.toFixed(2)})`,
             },
             400
           );
@@ -1526,6 +1655,15 @@ export default {
         if (!checkRateLimitW(clientIp, 'gift_redeem', 10, 5 * 60 * 1000)) {
           return json({ ok: false, error: 'Too many gift code attempts. Please wait a few minutes.' }, 429);
         }
+        if (!user.has_deposited || Number(user.total_deposit || 0) <= 0) {
+          return json(
+            {
+              ok: false,
+              error: 'ডিপোজিট সম্পূর্ণ না করা পর্যন্ত কোনো বোনাস বা গিফট কোড ব্যবহার করা যাবে না।',
+            },
+            400
+          );
+        }
         const code = String(body.code || '').trim().toUpperCase();
         if (!code) return json({ ok: false, error: 'Please enter a gift code.' }, 400);
 
@@ -1553,7 +1691,7 @@ export default {
           Number.isFinite(gift.turnoverMultiplier) &&
           gift.turnoverMultiplier >= 0
             ? gift.turnoverMultiplier
-            : 2;
+            : 15;
         const nextBalance = Number((Number(freshUser.balance) + reward).toFixed(2));
         await supa.from('l7_users').update({ balance: nextBalance }).eq('id', user.id);
 
@@ -1581,6 +1719,8 @@ export default {
         return json({
           ok: true,
           amount: reward,
+          turnoverMultiplier: turnoverMult,
+          addedTurnover: Number((reward * turnoverMult).toFixed(2)),
           user: toSafeUser({ ...freshUser, balance: nextBalance }, t),
           transaction: {
             id: txId,
@@ -2116,7 +2256,7 @@ export default {
           if (mode === 'add') {
             delta = amt;
             nextBal = Number((nextBal + amt).toFixed(2));
-            if (body.countAsDeposit) {
+            if (body.countAsDeposit && amt > 0) {
               hasDep = true;
               nextDep = Number((nextDep + amt).toFixed(2));
             }
@@ -2133,6 +2273,11 @@ export default {
             .update({ balance: nextBal, total_deposit: nextDep, has_deposited: hasDep })
             .eq('id', u.id);
 
+          const updatedTurnover =
+            mode === 'add' && body.countAsDeposit && amt > 0
+              ? await addRequiredTurnoverW(supa, u.id, amt, 2)
+              : calcTurnover(await getTurnoverMap(supa), u.id);
+
           await supa.from('l7_transactions').insert({
             id: makeOrderNo('ADM'),
             user_id: u.id,
@@ -2142,9 +2287,13 @@ export default {
             status: 'Completed',
             note,
           });
+          await bumpAdminTick(supa);
           return json({
             ok: true,
-            user: toSafeUser({ ...u, balance: nextBal, total_deposit: nextDep, has_deposited: hasDep }),
+            user: toSafeUser(
+              { ...u, balance: nextBal, total_deposit: nextDep, has_deposited: hasDep },
+              updatedTurnover
+            ),
           });
         }
 
@@ -2218,26 +2367,62 @@ export default {
         if (!tx) return json({ ok: false, error: 'Transaction not found.' }, 404);
         if (tx.status === status) return json({ ok: true });
 
-        await supa.from('l7_transactions').update({ status }).eq('id', txId);
+        const { data: lockedRow } = await supa
+          .from('l7_transactions')
+          .update({ status })
+          .eq('id', txId)
+          .eq('status', tx.status)
+          .select('id')
+          .maybeSingle();
+        if (!lockedRow) {
+          return json({ ok: false, error: 'Transaction status already updated.' }, 409);
+        }
 
-        // Approve pending Deposit -> credit balance immediately & add 2x turnover requirement
+        // Approve pending Deposit -> credit balance immediately, add 2x turnover, and auto-credit First Deposit Bonus once
         if (tx.type === 'Deposit' && tx.status === 'Pending' && status === 'Completed') {
           const { data: owner } = await supa
             .from('l7_users')
-            .select('balance, total_deposit')
+            .select('balance, total_deposit, has_deposited')
             .eq('id', tx.user_id)
             .maybeSingle();
           if (owner) {
             const credited = Number((tx.received_amount !== null ? Number(tx.received_amount) : Number(tx.amount)).toFixed(2));
+            const baseDeposit = Number(tx.amount);
+            const isFirstDeposit = !owner.has_deposited && Number(owner.total_deposit || 0) <= 0;
+            const fdbMap = isFirstDeposit ? await getFirstDepositBonusesMapW(supa) : {};
+            const matchedTier =
+              isFirstDeposit && !fdbMap[tx.user_id]
+                ? matchFirstDepositTierW(baseDeposit)
+                : null;
+
             await supa
               .from('l7_users')
               .update({
-                balance: Number((Number(owner.balance) + credited).toFixed(2)),
+                balance: Number((Number(owner.balance) + credited + (matchedTier ? matchedTier.bonus : 0)).toFixed(2)),
                 total_deposit: Number((Number(owner.total_deposit) + credited).toFixed(2)),
                 has_deposited: true,
               })
               .eq('id', tx.user_id);
             await addRequiredTurnoverW(supa, tx.user_id, credited);
+
+            if (matchedTier) {
+              fdbMap[tx.user_id] = {
+                tier: matchedTier.min,
+                bonus: matchedTier.bonus,
+                depositAmount: Number(baseDeposit.toFixed(2)),
+                claimedAt: new Date().toISOString(),
+              };
+              await setStateKey(supa, 'first_deposit_bonuses', fdbMap);
+              await supa.from('l7_transactions').insert({
+                id: makeOrderNo('FDB'),
+                user_id: tx.user_id,
+                type: 'Bonus',
+                method: 'First Deposit Bonus',
+                amount: matchedTier.bonus,
+                status: 'Completed',
+                note: `First deposit bonus (৳${matchedTier.min} deposit → +৳${matchedTier.bonus})`,
+              });
+            }
           }
         }
 
@@ -2274,7 +2459,7 @@ export default {
         const turnoverMultiplier =
           rawMult !== undefined && rawMult !== '' && Number.isFinite(Number(rawMult))
             ? Math.max(0, Math.min(50, Number(Number(rawMult).toFixed(2))))
-            : 2;
+            : 15;
         const note = String(body.note || '').slice(0, 120);
         let code = String(body.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
         if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) {

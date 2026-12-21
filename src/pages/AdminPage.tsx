@@ -361,7 +361,7 @@ export const AdminPage: React.FC = () => {
   const [gcCode, setGcCode] = useState('');
   const [gcAmount, setGcAmount] = useState('50');
   const [gcMaxUses, setGcMaxUses] = useState('1');
-  const [gcTurnoverMult, setGcTurnoverMult] = useState('2');
+  const [gcTurnoverMult, setGcTurnoverMult] = useState('15');
   const [gcNote, setGcNote] = useState('');
   const [gcBusy, setGcBusy] = useState(false);
 
@@ -834,7 +834,7 @@ export const AdminPage: React.FC = () => {
             maxUses: Math.max(1, Number(gcMaxUses) || 1),
             turnoverMultiplier:
               gcTurnoverMult.trim() === ''
-                ? 2
+                ? 15
                 : Math.max(0, Math.min(50, Number(gcTurnoverMult) || 0)),
             note: gcNote.trim(),
           }),
@@ -2592,7 +2592,7 @@ export const AdminPage: React.FC = () => {
                   value={gcTurnoverMult}
                   onChange={(e) => setGcTurnoverMult(e.target.value)}
                   placeholder="Turnover (×)"
-                  title="Turnover multiplier required before withdrawal (e.g. 2 = 2×)"
+                  title="Turnover multiplier required before withdrawal (e.g. 15 = 15×)"
                   className="rounded-xl bg-[#070D29] border border-[#223585] px-3 py-2 text-xs text-white font-mono-num"
                 />
                 <input
@@ -2647,8 +2647,8 @@ export const AdminPage: React.FC = () => {
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        ৳{Number(g.amount).toFixed(2)} · {g.turnoverMultiplier ?? 2}× Turnover: ৳
-                        {(Number(g.amount) * (g.turnoverMultiplier ?? 2)).toFixed(2)} · Used:{' '}
+                        ৳{Number(g.amount).toFixed(2)} · {g.turnoverMultiplier ?? 15}× Turnover: ৳
+                        {(Number(g.amount) * (g.turnoverMultiplier ?? 15)).toFixed(2)} · Used:{' '}
                         {g.usedBy?.length || 0}/{g.maxUses}
                         {g.note ? ` · ${g.note}` : ''}
                       </div>

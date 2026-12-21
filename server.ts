@@ -170,6 +170,26 @@ const VIP_TIERS: { level: number; targetBet: number; bonus: number }[] = [
 ];
 const VIP_MONTHLY_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 
+interface FirstDepositBonusRecord {
+  tier: number;
+  bonus: number;
+  depositAmount: number;
+  claimedAt: string;
+}
+
+const FIRST_DEPOSIT_BONUS_TIERS: { min: number; bonus: number }[] = [
+  { min: 1000, bonus: 50 },
+  { min: 500, bonus: 25 },
+  { min: 100, bonus: 5 },
+];
+
+function matchFirstDepositTier(amount: number): { min: number; bonus: number } | null {
+  for (const tier of FIRST_DEPOSIT_BONUS_TIERS) {
+    if (amount >= tier.min) return tier;
+  }
+  return null;
+}
+
 function maskWalletNumber(num: string): string {
   const digits = num.replace(/\D/g, '');
   if (digits.length < 7) return digits;
@@ -187,6 +207,7 @@ interface StoreSnapshot {
   userTurnover: Record<string, UserTurnoverEntry>;
   bankCards: Record<string, BankCardEntry[]>;
   vipClaims: Record<string, VipClaimsMap>;
+  firstDepositBonuses: Record<string, FirstDepositBonusRecord>;
   ipRegistry: Record<string, IpRegistryEntry>;
   activeStakes: Record<string, ActiveStakeEntry>;
   users: StoredUser[];
@@ -362,6 +383,11 @@ function getVipClaims(userId: string): VipClaimsMap {
   return store.vipClaims[userId] || {};
 }
 
+function getFirstDepositBonus(userId: string): FirstDepositBonusRecord | null {
+  if (!store.firstDepositBonuses) store.firstDepositBonuses = {};
+  return store.firstDepositBonuses[userId] || null;
+}
+
 function toSafeUser(u: StoredUser) {
   const t = getTurnover(u.id);
   return {
@@ -385,6 +411,7 @@ function toSafeUser(u: StoredUser) {
     remainingTurnover: t.remaining,
     bankCards: getBankCards(u.id),
     vipClaims: getVipClaims(u.id),
+    firstDepositBonus: getFirstDepositBonus(u.id),
   };
 }
 
@@ -591,6 +618,7 @@ function createInitialStore(): StoreSnapshot {
     userTurnover: {},
     bankCards: {},
     vipClaims: {},
+    firstDepositBonuses: {},
     ipRegistry: {},
     activeStakes: {},
     users: [],
@@ -670,6 +698,8 @@ async function hydrateFromSupabase() {
           store.bankCards = row.value as Record<string, BankCardEntry[]>;
         } else if (row.key === 'vip_claims' && row.value) {
           store.vipClaims = row.value as Record<string, VipClaimsMap>;
+        } else if (row.key === 'first_deposit_bonuses' && row.value) {
+          store.firstDepositBonuses = row.value as Record<string, FirstDepositBonusRecord>;
         } else if (row.key === 'admin_auth' && row.value && typeof (row.value as { hash?: string }).hash === 'string') {
           store.adminPasswordHash = (row.value as { hash: string }).hash;
         }
@@ -1228,6 +1258,64 @@ async function startServer() {
     res.json({ ok: true, ...buildPublicPayload() });
   });
 
+  // ---- Public Live Winning Feed & Top Players (masked, no PII) ----
+  app.get('/api/live-wins', (_req, res) => {
+    const maskMember = (uid: string) => {
+      const clean = String(uid || '000').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+      return `Mem***${clean.slice(-3).padStart(3, '0')}`;
+    };
+
+    const userMap = new Map<string, StoredUser>();
+    for (const u of store.users) userMap.set(u.id, u);
+
+    const wins = store.bets
+      .filter((b) => b.status === 'Won' && Number(b.payout) > 0)
+      .slice(0, 20)
+      .map((b) => {
+        const u = userMap.get(b.userId);
+        const label = u?.username
+          ? `${u.username.slice(0, 3)}***${u.username.slice(-3)}`
+          : maskMember(b.userId);
+        const modeLower = String(b.mode || '').toLowerCase();
+        const gameKey = modeLower.includes('k3')
+          ? 'k3'
+          : modeLower.includes('5d')
+            ? '5d'
+            : modeLower.includes('trx')
+              ? 'trx'
+              : modeLower.includes('crash') || modeLower.includes('aviator')
+                ? 'crash'
+                : modeLower.includes('slot') || modeLower.includes('ace')
+                  ? 'slot'
+                  : 'wingo';
+        return {
+          id: b.id,
+          user: label,
+          amount: Number(Number(b.payout).toFixed(2)),
+          game: gameKey,
+        };
+      });
+
+    const totals = new Map<string, number>();
+    for (const b of store.bets) {
+      if (b.status === 'Won' && Number(b.payout) > 0) {
+        totals.set(b.userId, (totals.get(b.userId) || 0) + Number(b.payout));
+      }
+    }
+    const topPlayers = Array.from(totals.entries())
+      .map(([uid, amount]) => {
+        const u = userMap.get(uid);
+        const label = u?.username
+          ? `${u.username.slice(0, 3)}***${u.username.slice(-3)}`
+          : maskMember(uid);
+        return { user: label, amount: Number(amount.toFixed(2)) };
+      })
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 7);
+
+    res.json({ ok: true, wins, topPlayers });
+  });
+
   // ---- Real-Time Server-Sent Events Stream ----
   app.get('/api/stream', (req, res) => {
     res.setHeader('Content-Type', 'text/event-stream');
@@ -1438,19 +1526,37 @@ async function startServer() {
       res.status(400).json({ ok: false, error: 'Password and Confirm Password do not match.' });
       return;
     }
-    if (store.users.some((u) => u.phone === phone)) {
-      res.status(409).json({ ok: false, error: 'This phone number is already registered.' });
+    const MAX_ACCOUNTS_PER_PHONE = 4;
+    const phoneAccounts = store.users.filter((u) => u.phone === phone);
+    if (phoneAccounts.length >= MAX_ACCOUNTS_PER_PHONE) {
+      res.status(409).json({
+        ok: false,
+        error: `একটি ফোন নম্বর দিয়ে সর্বোচ্চ ${MAX_ACCOUNTS_PER_PHONE}টি অ্যাকাউন্ট নিবন্ধন করা যাবে।`,
+      });
       return;
     }
 
     if (!store.ipRegistry) store.ipRegistry = {};
     const existingEntries = Object.values(store.ipRegistry);
-    if (deviceId && deviceId !== 'dev_fallback' && existingEntries.some((e) => e.deviceId === deviceId)) {
-      res.status(403).json({ ok: false, error: 'Only one account is allowed per device.' });
+    if (
+      deviceId &&
+      deviceId !== 'dev_fallback' &&
+      existingEntries.filter((e) => e.deviceId === deviceId).length >= MAX_ACCOUNTS_PER_PHONE
+    ) {
+      res.status(403).json({
+        ok: false,
+        error: `একটি ডিভাইস থেকে সর্বোচ্চ ${MAX_ACCOUNTS_PER_PHONE}টি অ্যাকাউন্ট নিবন্ধন করা যাবে।`,
+      });
       return;
     }
-    if (!isLoopbackIp(clientIp) && existingEntries.some((e) => e.ip === clientIp)) {
-      res.status(403).json({ ok: false, error: 'Only one account is allowed per IP address.' });
+    if (
+      !isLoopbackIp(clientIp) &&
+      existingEntries.filter((e) => e.ip === clientIp).length >= MAX_ACCOUNTS_PER_PHONE
+    ) {
+      res.status(403).json({
+        ok: false,
+        error: `একটি IP থেকে সর্বোচ্চ ${MAX_ACCOUNTS_PER_PHONE}টি অ্যাকাউন্ট নিবন্ধন করা যাবে।`,
+      });
       return;
     }
 
@@ -1516,8 +1622,9 @@ async function startServer() {
       return;
     }
 
-    const user = store.users.find((u) => u.phone === phone);
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    const candidates = store.users.filter((u) => u.phone === phone);
+    const user = candidates.find((u) => verifyPassword(password, u.passwordHash));
+    if (!user) {
       res.status(401).json({ ok: false, error: 'Invalid phone number or password.' });
       return;
     }
@@ -1682,6 +1789,13 @@ async function startServer() {
 
   app.post('/api/vip/claim', requireUser, (req, res) => {
     const user = (req as Request & { authUser: StoredUser }).authUser;
+    if (!user.hasDeposited || Number(user.totalDeposit || 0) <= 0) {
+      res.status(400).json({
+        ok: false,
+        error: 'ডিপোজিট সম্পূর্ণ না করা পর্যন্ত কোনো বোনাস নেওয়া যাবে না।',
+      });
+      return;
+    }
     const level = Math.floor(Number(req.body?.level));
     const tier = VIP_TIERS.find((t) => t.level === level);
     if (!tier) {
@@ -1765,7 +1879,7 @@ async function startServer() {
     if (turnover.remaining > 0) {
       res.status(400).json({
         ok: false,
-        error: `উত্তোলনের আগে আরও ৳${turnover.remaining.toFixed(2)} বেটিং টার্নওভার সম্পূর্ণ করুন।`,
+        error: `You need To turnover 2x (Completed: ৳${turnover.completed.toFixed(2)}, Remaining: ৳${turnover.remaining.toFixed(2)})`,
       });
       return;
     }
@@ -1813,6 +1927,13 @@ async function startServer() {
       return;
     }
     const user = (req as Request & { authUser: StoredUser }).authUser;
+    if (!user.hasDeposited || Number(user.totalDeposit || 0) <= 0) {
+      res.status(400).json({
+        ok: false,
+        error: 'ডিপোজিট সম্পূর্ণ না করা পর্যন্ত কোনো বোনাস বা গিফট কোড ব্যবহার করা যাবে না।',
+      });
+      return;
+    }
     const code = String(req.body?.code || '').trim().toUpperCase();
     if (!code) {
       res.status(400).json({ ok: false, error: 'Please enter a gift code.' });
@@ -1842,7 +1963,7 @@ async function startServer() {
     const turnoverMult =
       typeof gift.turnoverMultiplier === 'number' && Number.isFinite(gift.turnoverMultiplier) && gift.turnoverMultiplier >= 0
         ? gift.turnoverMultiplier
-        : 2;
+        : 15;
     user.balance = Number((user.balance + reward).toFixed(2));
     if (turnoverMult > 0) {
       addRequiredTurnover(user.id, reward, turnoverMult);
@@ -1870,7 +1991,14 @@ async function startServer() {
 
     broadcastUserUpdate(user);
     broadcastAdminRefresh();
-    res.json({ ok: true, amount: reward, user: toSafeUser(user), transaction: tx });
+    res.json({
+      ok: true,
+      amount: reward,
+      turnoverMultiplier: turnoverMult,
+      addedTurnover: Number((reward * turnoverMult).toFixed(2)),
+      user: toSafeUser(user),
+      transaction: tx,
+    });
   });
 
   app.post('/api/bets/wingo', requireUser, (req, res) => {
@@ -2398,9 +2526,10 @@ async function startServer() {
     if (mode === 'add') {
       delta = amount;
       user.balance = Number((user.balance + amount).toFixed(2));
-      if (req.body?.countAsDeposit) {
+      if (req.body?.countAsDeposit && amount > 0) {
         user.hasDeposited = true;
         user.totalDeposit = Number((user.totalDeposit + amount).toFixed(2));
+        addRequiredTurnover(user.id, amount, 2);
       }
     } else if (mode === 'deduct') {
       const nextBal = Math.max(0, Number((user.balance - amount).toFixed(2)));
@@ -2429,6 +2558,7 @@ async function startServer() {
     scheduleLocalSave();
     void syncUserToSupabase(user);
     void syncTxToSupabase(tx);
+    void syncPlatformKeyToSupabase('admin_tick', { at: Date.now() });
 
     broadcastUserUpdate(user);
     broadcastAdminRefresh();
@@ -2530,13 +2660,45 @@ async function startServer() {
 
     const owner = store.users.find((u) => u.id === tx.userId);
 
-    // Approve pending Deposit -> credit balance immediately & add 2x turnover requirement
+    // Approve pending Deposit -> credit balance immediately, add 2x turnover, and auto-credit First Deposit Bonus once
     if (tx.type === 'Deposit' && prevStatus === 'Pending' && nextStatus === 'Completed' && owner) {
       const credited = Number((tx.receivedAmount ?? tx.amount).toFixed(2));
-      owner.balance = Number((owner.balance + credited).toFixed(2));
+      const baseDeposit = Number(tx.amount);
+      const isFirstDeposit = !owner.hasDeposited && Number(owner.totalDeposit || 0) <= 0;
+      if (!store.firstDepositBonuses) store.firstDepositBonuses = {};
+      const matchedTier =
+        isFirstDeposit && !store.firstDepositBonuses[owner.id]
+          ? matchFirstDepositTier(baseDeposit)
+          : null;
+
+      owner.balance = Number((owner.balance + credited + (matchedTier ? matchedTier.bonus : 0)).toFixed(2));
       owner.totalDeposit = Number((owner.totalDeposit + credited).toFixed(2));
       owner.hasDeposited = true;
       addRequiredTurnover(owner.id, credited);
+
+      if (matchedTier) {
+        const record: FirstDepositBonusRecord = {
+          tier: matchedTier.min,
+          bonus: matchedTier.bonus,
+          depositAmount: Number(baseDeposit.toFixed(2)),
+          claimedAt: new Date().toISOString(),
+        };
+        store.firstDepositBonuses[owner.id] = record;
+        const bonusTx: StoredTransaction = {
+          id: makeOrderNo('FDB'),
+          userId: owner.id,
+          type: 'Bonus',
+          method: 'First Deposit Bonus',
+          amount: matchedTier.bonus,
+          status: 'Completed',
+          timestamp: formatNowTs(),
+          note: `First deposit bonus (৳${matchedTier.min} deposit → +৳${matchedTier.bonus})`,
+        };
+        store.transactions.unshift(bonusTx);
+        void syncTxToSupabase(bonusTx);
+        void syncPlatformKeyToSupabase('first_deposit_bonuses', store.firstDepositBonuses);
+      }
+
       void syncUserToSupabase(owner);
       broadcastUserUpdate(owner);
     }
@@ -2568,7 +2730,7 @@ async function startServer() {
     const turnoverMultiplier =
       rawMult !== undefined && rawMult !== '' && Number.isFinite(Number(rawMult))
         ? Math.max(0, Math.min(50, Number(Number(rawMult).toFixed(2))))
-        : 2;
+        : 15;
     const note = String(req.body?.note || '').slice(0, 120);
     let code = String(req.body?.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
 

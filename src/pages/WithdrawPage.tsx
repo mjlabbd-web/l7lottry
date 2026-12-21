@@ -277,34 +277,54 @@ export const WithdrawPage: React.FC = () => {
               </span>
             </div>
 
-            {requiredTurnover > 0 && (
-              <div className="rounded-xl bg-[#080D29] border border-[#1D2C73] p-3 space-y-2 mt-1">
-                <div className="flex items-center justify-between text-[11.5px] font-semibold">
-                  <span className="text-[#B8C5EE]">Required Betting Turnover (Deposit / Gift)</span>
-                  <span
-                    className={
-                      remainingTurnover > 0
-                        ? 'text-amber-300 font-mono-num'
-                        : 'text-emerald-400 font-mono-num'
-                    }
-                  >
-                    {remainingTurnover > 0 ? `Need ৳${remainingTurnover.toFixed(2)} more` : 'Unlocked'}
-                  </span>
-                </div>
-                <div className="w-full h-2 rounded-full bg-[#131E54] overflow-hidden">
-                  <div
-                    className={`h-full transition-all ${
-                      remainingTurnover > 0 ? 'bg-amber-400' : 'bg-emerald-400'
-                    }`}
-                    style={{ width: `${turnoverPct}%` }}
-                  />
-                </div>
-                <div className="flex items-center justify-between text-[11px] text-[#9BA8D6] font-mono-num">
-                  <span>Bet: ৳{completedTurnover.toFixed(2)}</span>
-                  <span>Target: ৳{requiredTurnover.toFixed(2)}</span>
-                </div>
+            <div
+              className={`rounded-xl border p-3 space-y-2 mt-1 ${
+                remainingTurnover > 0
+                  ? 'bg-amber-950/35 border-amber-400/50'
+                  : 'bg-[#080D29] border-[#1D2C73]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 text-[12px] font-bold">
+                <span className={remainingTurnover > 0 ? 'text-amber-300' : 'text-emerald-400'}>
+                  You need To turnover 2x
+                </span>
+                <span
+                  className={
+                    remainingTurnover > 0
+                      ? 'text-amber-300 font-mono-num'
+                      : 'text-emerald-400 font-mono-num'
+                  }
+                >
+                  {remainingTurnover > 0 ? `Remaining: ৳${remainingTurnover.toFixed(2)}` : 'Completed'}
+                </span>
               </div>
-            )}
+              <div className="relative w-full h-2.5 rounded-full bg-[#131E54] overflow-hidden">
+                <svg
+                  className="w-full h-full block"
+                  viewBox="0 0 100 10"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
+                  <rect
+                    x="0"
+                    y="0"
+                    width={turnoverPct}
+                    height="10"
+                    rx="5"
+                    fill={remainingTurnover > 0 ? '#FBBF24' : '#34D399'}
+                  />
+                </svg>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-[#B8C5EE] font-mono-num">
+                <span>Completed: ৳{completedTurnover.toFixed(2)}</span>
+                <span>Target: ৳{requiredTurnover.toFixed(2)}</span>
+              </div>
+              {remainingTurnover > 0 && (
+                <p className="text-[11px] text-amber-200/90 leading-snug">
+                  ডিপোজিট এর ২× (2x) এবং গিফট কোড এর ১৫× (15x) টার্নওভার সম্পূর্ণ হলেই উত্তোলন করতে পারবেন। বাকি আছে ৳{remainingTurnover.toFixed(2)}।
+                </p>
+              )}
+            </div>
           </div>
 
           {/* Full-width Withdraw Pill Button */}
@@ -314,7 +334,7 @@ export const WithdrawPage: React.FC = () => {
             disabled={remainingTurnover > 0}
             className={`w-full min-h-[46px] rounded-full text-[15px] font-semibold transition-all cursor-pointer disabled:cursor-not-allowed ${
               remainingTurnover > 0
-                ? 'bg-[#1D254F] text-amber-300/80 border border-amber-500/30'
+                ? 'bg-[#1D254F] text-amber-300/90 border border-amber-500/40'
                 : !activeCard
                   ? 'bg-[#1D254F] text-amber-300 border border-amber-400/50'
                   : parsedAmount > 0
@@ -323,7 +343,7 @@ export const WithdrawPage: React.FC = () => {
             }`}
           >
             {remainingTurnover > 0
-              ? `Turnover Locked (৳${remainingTurnover.toFixed(2)} left)`
+              ? `You need To turnover 2x (৳${remainingTurnover.toFixed(2)} left)`
               : !activeCard
                 ? 'ব্যাংক কার্ড সেটআপ করুন'
                 : 'Withdraw'}

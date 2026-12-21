@@ -278,17 +278,35 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const applyServerUserSnapshot = useCallback((u: DemoUser) => {
-    setUser(u);
-    userRef.current = u;
-    if (typeof u.balance === 'number') {
-      setBalance(Number(u.balance.toFixed(2)));
-      balanceRef.current = Number(u.balance.toFixed(2));
+    const prev = userRef.current;
+    const merged: DemoUser =
+      prev && prev.id === u.id
+        ? {
+            ...prev,
+            ...u,
+            bankCards: u.bankCards !== undefined ? u.bankCards : prev.bankCards,
+            vipClaims: u.vipClaims !== undefined ? u.vipClaims : prev.vipClaims,
+            firstDepositBonus:
+              u.firstDepositBonus !== undefined ? u.firstDepositBonus : prev.firstDepositBonus,
+            requiredTurnover:
+              u.requiredTurnover !== undefined ? u.requiredTurnover : prev.requiredTurnover,
+            completedTurnover:
+              u.completedTurnover !== undefined ? u.completedTurnover : prev.completedTurnover,
+            remainingTurnover:
+              u.remainingTurnover !== undefined ? u.remainingTurnover : prev.remainingTurnover,
+          }
+        : u;
+    setUser(merged);
+    userRef.current = merged;
+    if (typeof merged.balance === 'number') {
+      setBalance(Number(merged.balance.toFixed(2)));
+      balanceRef.current = Number(merged.balance.toFixed(2));
     }
-    if (typeof u.totalDeposit === 'number') setTotalDepositAmount(u.totalDeposit);
-    if (typeof u.totalWithdraw === 'number') setTotalWithdrawAmount(u.totalWithdraw);
-    if (typeof u.hasDeposited === 'boolean') {
-      setHasDeposited(u.hasDeposited);
-      hasDepositedRef.current = u.hasDeposited;
+    if (typeof merged.totalDeposit === 'number') setTotalDepositAmount(merged.totalDeposit);
+    if (typeof merged.totalWithdraw === 'number') setTotalWithdrawAmount(merged.totalWithdraw);
+    if (typeof merged.hasDeposited === 'boolean') {
+      setHasDeposited(merged.hasDeposited);
+      hasDepositedRef.current = merged.hasDeposited;
     }
   }, []);
 
@@ -730,11 +748,16 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           error: 'উত্তোলনের আগে ব্যাংক কার্ড সেটআপ করুন।',
         };
       }
-      const remTurnover = Number(userRef.current?.remainingTurnover ?? 0);
+      const reqTurnover = Number(userRef.current?.requiredTurnover ?? 0);
+      const compTurnover = Number(userRef.current?.completedTurnover ?? 0);
+      const remTurnover = Math.max(
+        0,
+        Number(userRef.current?.remainingTurnover ?? Math.max(0, reqTurnover - compTurnover))
+      );
       if (remTurnover > 0) {
         return {
           ok: false,
-          error: `উত্তোলনের আগে আরও ৳${remTurnover.toFixed(2)} বেটিং টার্নওভার সম্পূর্ণ করুন।`,
+          error: `You need To turnover 2x (Completed: ৳${compTurnover.toFixed(2)}, Remaining: ৳${remTurnover.toFixed(2)})`,
         };
       }
       if (amount > balance) {
@@ -757,13 +780,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         },
         ...prev,
       ]);
-      showToast(`Withdrawal ৳${amount.toFixed(2)} submitted for approval.`, 'success');
-      void apiRequest<{ user?: DemoUser }>('/api/wallet/withdraw', {
+      void apiRequest<{ user?: DemoUser; transaction?: TransactionRecord }>('/api/wallet/withdraw', {
         method: 'POST',
         body: JSON.stringify({ amount, method, account }),
       }).then((res) => {
         if (res.ok && res.user) {
           applyServerUserSnapshot(res.user);
+          showToast(`Withdrawal ৳${amount.toFixed(2)} submitted for approval.`, 'success');
         } else if (!res.ok) {
           showToast(res.error || 'Withdrawal rejected by server.', 'error');
           void refreshSessionUser();
@@ -1774,6 +1797,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!code) return { ok: false, error: 'Please enter a gift code.' };
       const res = await apiRequest<{
         amount?: number;
+        turnoverMultiplier?: number;
+        addedTurnover?: number;
         user?: DemoUser;
         transaction?: TransactionRecord;
       }>('/api/wallet/gift/redeem', {
@@ -1784,6 +1809,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return { ok: false, error: res.error || 'Failed to redeem gift code.' };
       }
       const reward = Number(res.amount ?? 0);
+      const mult =
+        typeof res.turnoverMultiplier === 'number' && Number.isFinite(res.turnoverMultiplier)
+          ? res.turnoverMultiplier
+          : 15;
+      const addedTurn =
+        typeof res.addedTurnover === 'number' && Number.isFinite(res.addedTurnover)
+          ? res.addedTurnover
+          : Number((reward * mult).toFixed(2));
       if (res.user) applyServerUserSnapshot(res.user);
       if (res.transaction) {
         setTransactions((prev) => [res.transaction!, ...prev]);
@@ -1791,7 +1824,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setTodayBonus((prev) => Number((prev + reward).toFixed(2)));
       setTotalBonus((prev) => Number((prev + reward).toFixed(2)));
       showToast(
-        `Gift Code applied! +৳${reward.toFixed(2)} added (2x turnover: ৳${(reward * 2).toFixed(2)}).`,
+        mult > 0
+          ? `Gift Code applied! +৳${reward.toFixed(2)} (${mult}x turnover: ৳${addedTurn.toFixed(2)}).`
+          : `Gift Code applied! +৳${reward.toFixed(2)} added.`,
         'success'
       );
       return { ok: true, amount: reward };

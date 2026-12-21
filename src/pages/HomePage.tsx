@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldAlert } from 'lucide-react';
+import { Check, ShieldAlert, X } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { AnnouncementTicker } from '../components/AnnouncementTicker';
+import { HomeLiveBoards } from '../components/HomeLiveBoards';
 import {
   FiveDBannerArt,
   K3BannerArt,
@@ -13,6 +14,20 @@ import {
 import { ModalSheet } from '../components/ModalSheet';
 import { usePlatform } from '../context/PlatformContext';
 import { WinGoMode } from '../types/platform';
+
+const FIRST_DEPOSIT_TIERS = [
+  { min: 1000, bonus: 50 },
+  { min: 500, bonus: 25 },
+  { min: 100, bonus: 5 },
+] as const;
+
+function getTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 type HomeCategory = 'all' | 'slots' | 'lottery' | 'sports' | 'casino' | 'crash';
 
@@ -76,11 +91,49 @@ const CASINO_GAMES: ExtraGameItem[] = [
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
-  const { hasDeposited, siteSettings, showToast } = usePlatform();
+  const { user, hasDeposited, siteSettings, showToast } = usePlatform();
 
   const [activeCategory, setActiveCategory] = useState<HomeCategory>('all');
   const [bannerIndex, setBannerIndex] = useState(0);
   const [selectedGame, setSelectedGame] = useState<ExtraGameItem | null>(null);
+  const [showBonusModal, setShowBonusModal] = useState(false);
+  const [noRemindToday, setNoRemindToday] = useState(false);
+
+  const dismissKey = user?.id ? `l7_first_dep_dismiss_${user.id}` : '';
+  const totalDepositVal = Number(user?.totalDeposit ?? 0);
+
+  useEffect(() => {
+    if (!user || user.isGuest) {
+      setShowBonusModal(false);
+      return;
+    }
+    if (hasDeposited || totalDepositVal > 0 || user.firstDepositBonus) {
+      setShowBonusModal(false);
+      return;
+    }
+    try {
+      const savedDate = dismissKey ? window.localStorage.getItem(dismissKey) : null;
+      if (savedDate === getTodayDateKey()) {
+        setShowBonusModal(false);
+        return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setShowBonusModal(true);
+  }, [user, hasDeposited, totalDepositVal, dismissKey]);
+
+  const closeBonusModal = (targetPath?: string) => {
+    if (noRemindToday && dismissKey) {
+      try {
+        window.localStorage.setItem(dismissKey, getTodayDateKey());
+      } catch {
+        // ignore storage errors
+      }
+    }
+    setShowBonusModal(false);
+    if (targetPath) navigate(targetPath);
+  };
 
   const liveBanners = siteSettings.banners.filter((b) => b.active && b.src);
   const bannersToRender = liveBanners.length > 0 ? liveBanners : HOME_BANNERS;
@@ -329,6 +382,9 @@ export const HomePage: React.FC = () => {
           </section>
         )}
 
+        {/* Live Winning Information & Top Players Podium */}
+        <HomeLiveBoards />
+
         {/* Add to Desktop Pill */}
         <div className="pt-1 flex justify-center">
           <button
@@ -407,6 +463,120 @@ export const HomePage: React.FC = () => {
           </div>
         )}
       </ModalSheet>
+      {/* Extra First Deposit Bonus Modal for Newly Registered / Non-Deposited Users */}
+      {showBonusModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex flex-col items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="first-deposit-bonus-title"
+        >
+          <div className="w-full max-w-[356px] rounded-2xl bg-[#F7F8FA] text-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[82vh]">
+            {/* Header */}
+            <div className="bg-white px-4 pt-4 pb-3 text-center border-b border-slate-100 shrink-0">
+              <h2
+                id="first-deposit-bonus-title"
+                className="text-[18px] font-bold text-slate-900 leading-tight"
+              >
+                Extra first deposit bonus
+              </h2>
+              <p className="text-[12px] text-slate-500 mt-1">
+                Each account can only receive rewards once
+              </p>
+            </div>
+
+            {/* Only 3 Tiers: 1000 -> 50, 500 -> 25, 100 -> 5 */}
+            <div className="p-3 space-y-2.5 overflow-y-auto flex-1">
+              {FIRST_DEPOSIT_TIERS.map((tier) => {
+                const current = Math.min(totalDepositVal, tier.min);
+                const pct = Math.max(0, Math.min(100, (current / tier.min) * 100));
+                return (
+                  <div
+                    key={tier.min}
+                    className="rounded-xl bg-white p-3.5 shadow-[0_2px_8px_rgba(15,23,42,0.05)] border border-slate-100"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[15px] font-semibold text-slate-900">
+                        First deposit{' '}
+                        <span className="text-[#F59E0B] font-bold">{tier.min}</span>
+                      </div>
+                      <div className="text-[15px] font-bold text-[#F59E0B] shrink-0">
+                        + ৳{tier.bonus.toFixed(2)}
+                      </div>
+                    </div>
+
+                    <p className="text-[12px] leading-snug text-slate-500 mt-1.5">
+                      Deposit {tier.min} for the first time and you will receive {tier.bonus} bonus
+                    </p>
+
+                    <div className="mt-3 flex items-center justify-between gap-2.5">
+                      <div className="relative flex-1 h-[20px] rounded-full bg-[#ECEEF2] overflow-hidden">
+                        <svg
+                          className="absolute inset-0 w-full h-full"
+                          viewBox="0 0 100 20"
+                          preserveAspectRatio="none"
+                          aria-hidden="true"
+                        >
+                          <rect x="0" y="0" width={pct} height="20" rx="10" fill="#FDBA74" />
+                        </svg>
+                        <span className="relative z-10 flex items-center justify-center w-full h-full text-[11px] font-semibold text-slate-700 font-mono-num">
+                          {Math.floor(current)}/{tier.min}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => closeBonusModal('/deposit')}
+                        className="px-5 h-[28px] rounded-md border border-[#F5A66B] text-[#E68A3E] text-[12px] font-semibold bg-white hover:bg-orange-50 active:scale-[0.98] transition-all cursor-pointer shrink-0"
+                      >
+                        Deposit
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Footer */}
+            <div className="bg-white border-t border-slate-100 px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setNoRemindToday((v) => !v)}
+                className="flex items-center gap-2 text-[12.5px] text-slate-500 cursor-pointer select-none"
+              >
+                <span
+                  className={`w-[19px] h-[19px] rounded-full border-2 flex items-center justify-center transition-colors shrink-0 ${
+                    noRemindToday
+                      ? 'bg-[#F95959] border-[#F95959] text-white'
+                      : 'border-slate-300 bg-white'
+                  }`}
+                >
+                  {noRemindToday && <Check className="w-3 h-3 stroke-[3]" />}
+                </span>
+                <span>No more reminders today</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => closeBonusModal('/activity')}
+                className="px-7 h-[35px] rounded-full bg-gradient-to-r from-[#FF7B72] to-[#F95959] text-white text-[13.5px] font-bold shadow-sm active:scale-[0.98] transition-all cursor-pointer shrink-0"
+              >
+                Activity
+              </button>
+            </div>
+          </div>
+
+          {/* Circular Close Button below modal */}
+          <button
+            type="button"
+            onClick={() => closeBonusModal()}
+            aria-label="Close first deposit bonus popup"
+            className="mt-4 w-9 h-9 rounded-full border-2 border-white text-white flex items-center justify-center bg-black/25 hover:bg-white/15 active:scale-95 transition-all cursor-pointer"
+          >
+            <X className="w-5 h-5 stroke-[2.2]" />
+          </button>
+        </div>
+      )}
     </AppShell>
   );
 };

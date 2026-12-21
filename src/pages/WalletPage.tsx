@@ -2,11 +2,8 @@ import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight, Wallet } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
-import { PaymentMethodBadge } from '../components/BrandIllustrations';
 import { usePlatform } from '../context/PlatformContext';
-import { TransactionType, WithdrawMethod } from '../types/platform';
-
-const PRESET_WITHDRAW = [100, 500, 2000, 5000, 10000, 15000, 20000, 25000];
+import { TransactionType } from '../types/platform';
 
 const WalletRing: React.FC<{ percent: number }> = ({ percent }) => {
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
@@ -54,13 +51,9 @@ export const WalletPage: React.FC = () => {
     totalWithdrawAmount,
     gameWallets,
     transactions,
-    boundBkash,
     transferAllToMain,
-    simulateWithdraw,
-    showToast,
   } = usePlatform();
 
-  const [quickAmount, setQuickAmount] = useState<string>('0');
   const [historyTab, setHistoryTab] = useState<'deposit' | 'withdraw'>('deposit');
 
   const depositHistory = transactions.filter((t) => t.type === TransactionType.DEPOSIT);
@@ -69,16 +62,6 @@ export const WalletPage: React.FC = () => {
   const totalCombined = balance + thirdPartyBalance;
   const mainPct = totalCombined > 0 ? Math.round((balance / totalCombined) * 100) : 0;
   const thirdPct = totalCombined > 0 ? Math.round((thirdPartyBalance / totalCombined) * 100) : 0;
-
-  const handleQuickWithdraw = () => {
-    const val = Number(quickAmount);
-    const res = simulateWithdraw(val, WithdrawMethod.BKASH, boundBkash);
-    if (!res.ok) {
-      showToast(res.error || 'Unable to withdraw', 'error');
-      return;
-    }
-    setQuickAmount('0');
-  };
 
   const scrollToHistory = (tab: 'deposit' | 'withdraw') => {
     setHistoryTab(tab);
@@ -244,66 +227,6 @@ export const WalletPage: React.FC = () => {
                 {gameWallets.reduce((a, b) => a + b.balance, 0).toFixed(2)}
               </div>
               <div className="relative text-[12px] text-[#9BA8D6] mt-1">Lottery</div>
-            </button>
-          </div>
-
-          {/* bKash Quick Withdraw Card */}
-          <div className="rounded-2xl bg-[#0C1338] p-3.5 shadow-sm border border-[#1D2C73] space-y-3">
-            <button
-              type="button"
-              onClick={() => navigate('/withdraw')}
-              className="w-full flex items-center justify-between pb-2 border-b border-white/10 cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <PaymentMethodBadge method="bKash" />
-                <div className="text-left">
-                  <div className="text-xs font-extrabold text-white">BKASH</div>
-                  <div className="text-[11px] font-mono-num text-[#9BA8D6]">{boundBkash}</div>
-                </div>
-              </div>
-              <ChevronRight className="w-4 h-4 text-[#9BA8D6]" />
-            </button>
-
-            <div className="text-xs font-bold text-white">Withdrawal Amount</div>
-            <div className="grid grid-cols-4 gap-2">
-              {PRESET_WITHDRAW.map((amt) => (
-                <button
-                  key={amt}
-                  type="button"
-                  onClick={() => setQuickAmount(String(amt))}
-                  className={`py-1.5 rounded-lg text-xs font-bold font-mono-num border transition-colors cursor-pointer ${
-                    Number(quickAmount) === amt
-                      ? 'border-[#38BDF8] bg-[#1E3A8A] text-[#60C5FF]'
-                      : 'border-[#1D2C73] bg-[#080D29] text-slate-200 hover:bg-[#131E54]'
-                  }`}
-                >
-                  {amt >= 1000 ? `${amt / 1000}K` : amt}
-                </button>
-              ))}
-            </div>
-
-            <div className="rounded-xl bg-[#080D29] border border-[#1D2C73] px-3 py-2 flex items-center gap-2">
-              <span className="text-base font-extrabold text-[#38BDF8]">৳</span>
-              <input
-                type="number"
-                min="0"
-                value={quickAmount}
-                onChange={(e) => setQuickAmount(e.target.value)}
-                className="w-full bg-transparent text-base font-bold font-mono-num text-white focus:outline-none"
-              />
-            </div>
-
-            <div className="text-[11px] text-[#9BA8D6] font-medium">
-              Withdrawable balance{' '}
-              <span className="font-bold text-[#38BDF8] font-mono-num">৳{balance.toFixed(2)}</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleQuickWithdraw}
-              className="w-full py-2.5 rounded-full l7-cta-gradient text-white text-sm font-bold transition-opacity hover:opacity-95 cursor-pointer"
-            >
-              Withdraw
             </button>
           </div>
 

@@ -41,6 +41,13 @@ export interface BankCardEntry {
 
 export type VipClaimsMap = Record<string, number>;
 
+export interface FirstDepositBonusRecord {
+  tier: number;
+  bonus: number;
+  depositAmount: number;
+  claimedAt: string;
+}
+
 export interface DemoUser {
   id: string;
   username: string;
@@ -63,6 +70,7 @@ export interface DemoUser {
   remainingTurnover?: number;
   bankCards?: BankCardEntry[];
   vipClaims?: VipClaimsMap;
+  firstDepositBonus?: FirstDepositBonusRecord | null;
 }
 
 export interface WinGoResult {
