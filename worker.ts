@@ -154,15 +154,57 @@ function createDefaultSite(): SiteSettings {
     banners: [
       {
         id: 'banner-1',
-        src: '/assets/banners/home_video_banner.png',
-        alt: 'L7 LOTTERY Make A Video Content And Get Exciting Rewards',
-        to: '/activity',
+        src: '/assets/aistudio/IMG_20261221_154613_354_e2a245d7.jpg',
+        alt: 'WinGo Bonus Consecutive 6 Wins Get 250',
+        to: '/wingo',
         active: true,
       },
       {
         id: 'banner-2',
-        src: '/assets/aistudio/IMG-20261216-WA0024_4a6a2808.jpg',
-        alt: 'L7 LOTTERY Welcome Banner',
+        src: '/assets/aistudio/IMG_20261221_154612_840_ad9da0e2.jpg',
+        alt: '15% Loss Bonus',
+        to: '/activity',
+        active: true,
+      },
+      {
+        id: 'banner-3',
+        src: '/assets/aistudio/IMG_20261221_154612_843_937894e9.jpg',
+        alt: 'ADS Fund Invitation Bonus',
+        to: '/promotion',
+        active: true,
+      },
+      {
+        id: 'banner-4',
+        src: '/assets/aistudio/IMG_20261221_154612_845_c7231704.jpg',
+        alt: 'Weekly Bonus Extra Daily Invitation Bonus',
+        to: '/promotion',
+        active: true,
+      },
+      {
+        id: 'banner-5',
+        src: '/assets/aistudio/IMG_20261221_154612_982_7c46db2d.jpg',
+        alt: 'Active Downline Salary',
+        to: '/promotion',
+        active: true,
+      },
+      {
+        id: 'banner-6',
+        src: '/assets/aistudio/IMG_20261221_154613_355_1625ab1d.jpg',
+        alt: 'Second Recharge Bonus',
+        to: '/deposit',
+        active: true,
+      },
+      {
+        id: 'banner-7',
+        src: '/assets/aistudio/IMG_20261221_154613_299_c3a920ed.jpg',
+        alt: 'Weekly Bonus Invitation',
+        to: '/promotion',
+        active: true,
+      },
+      {
+        id: 'banner-8',
+        src: '/assets/aistudio/IMG_20261221_154613_072_54a2b921.jpg',
+        alt: 'Invitation Bonus',
         to: '/promotion',
         active: true,
       },
@@ -709,26 +751,34 @@ async function getRecentResults(supa: SupabaseClient | null) {
   return out;
 }
 
+function resolvePublicBannersW(banners: SiteSettings['banners'] | undefined): SiteSettings['banners'] {
+  const defaults = createDefaultSite().banners;
+  if (!Array.isArray(banners) || banners.length === 0) return defaults;
+  const legacyOnly = banners.every(
+    (b) =>
+      b.src.includes('/assets/banners/home_video_banner.png') ||
+      b.src.includes('IMG-20261216-WA0024_4a6a2808.jpg')
+  );
+  return legacyOnly ? defaults : banners;
+}
+
 async function buildPublicPayload(supa: SupabaseClient | null) {
   const siteRaw = await getStateKey<Partial<SiteSettings>>(supa, 'site_settings', {});
-  const overrides = await getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(
-    supa,
-    'wingo_overrides',
-    {}
-  );
   const crash = await getStateKey<CrashAdminControl>(supa, 'crash_control', {
     nextCrashPoint: null,
     hardMode: true,
     updatedAt: new Date().toISOString(),
   });
   const recentResults = await getRecentResults(supa);
+  const mergedSite = { ...createDefaultSite(), ...siteRaw };
+  mergedSite.banners = resolvePublicBannersW(siteRaw.banners);
   return {
-    site: { ...createDefaultSite(), ...siteRaw },
+    site: mergedSite,
     wingoOverridesActive: {
-      '30s': Boolean(overrides['30s']),
-      '1m': Boolean(overrides['1m']),
-      '3m': Boolean(overrides['3m']),
-      '5m': Boolean(overrides['5m']),
+      '30s': false,
+      '1m': false,
+      '3m': false,
+      '5m': false,
     },
     crashControl: { hardMode: crash.hardMode !== false },
     supabaseEnabled: Boolean(supa),
@@ -2403,7 +2453,7 @@ export default {
                 has_deposited: true,
               })
               .eq('id', tx.user_id);
-            await addRequiredTurnoverW(supa, tx.user_id, credited);
+            await addRequiredTurnoverW(supa, tx.user_id, Math.max(baseDeposit, credited), 2);
 
             if (matchedTier) {
               fdbMap[tx.user_id] = {

@@ -22,8 +22,8 @@ export const LotteryGameHeader: React.FC<LotteryGameHeaderProps> = ({
 
   return (
     <>
-      <div className="coral-gradient rounded-b-[28px] px-3 pt-2.5 pb-12 text-white shadow-md">
-        {/* Top App Bar matching Website Royal Navy + Electric Blue Theme */}
+      <div className="coral-gradient rounded-b-[28px] px-3 pt-2.5 pb-12 text-white shadow-md border-b-2 border-[#E60012]">
+        {/* Top App Bar matching Website Deep Navy + Crimson Red Theme */}
         <div className="flex items-center justify-between h-10">
           <button
             type="button"
@@ -35,13 +35,10 @@ export const LotteryGameHeader: React.FC<LotteryGameHeaderProps> = ({
           </button>
 
           <div className="flex items-center gap-1.5 select-none">
-            <span className="px-2 py-0.5 rounded-lg bg-[#FFD13B] text-[#060A1F] text-[13px] font-black italic tracking-tight shadow-xs">
+            <span className="px-2 py-0.5 rounded-lg bg-[#E60012] text-white text-[13px] font-black italic tracking-tight shadow-xs">
               L7
             </span>
-            <span
-              className="text-[20px] font-black italic tracking-tight text-white uppercase"
-              style={{ textShadow: '0 2px 6px rgba(6,10,31,0.45)' }}
-            >
+            <span className="text-[20px] font-black italic tracking-tight text-white uppercase drop-shadow-sm">
               {title}
             </span>
           </div>
@@ -71,23 +68,23 @@ export const LotteryGameHeader: React.FC<LotteryGameHeaderProps> = ({
         </div>
 
         {/* USD Wallet Balance Card (K3 / 5D / Trx WinGo ONLY display balance in USD $) */}
-        <div className="mt-2.5 rounded-2xl bg-[#0C1338] border border-[#2A429A] text-white p-3.5 shadow-[0_8px_22px_rgba(6,10,31,0.45)] flex items-center justify-between gap-3">
+        <div className="mt-2.5 rounded-2xl bg-white border border-slate-200 text-[#061852] p-3.5 shadow-md flex items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="text-[24px] font-extrabold font-mono-num tracking-tight text-white leading-none">
+              <span className="text-[24px] font-extrabold font-mono-num tracking-tight text-[#061852] leading-none">
                 {formatUsdFromBdt(balance)}
               </span>
               <button
                 type="button"
                 onClick={refreshBalance}
                 aria-label="Refresh USD balance"
-                className="p-1 rounded-full text-[#9BA8D6] hover:text-white cursor-pointer"
+                className="p-1 rounded-full text-slate-400 hover:text-[#E60012] cursor-pointer"
               >
                 <RefreshCw className="w-4 h-4" />
               </button>
             </div>
-            <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#9BA8D6]">
-              <Wallet className="w-3.5 h-3.5 text-[#38BDF8]" />
+            <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+              <Wallet className="w-3.5 h-3.5 text-[#E60012]" />
               <span>Wallet balance (USD · $1 = ৳{BDT_PER_USD})</span>
             </div>
           </div>
@@ -96,24 +93,24 @@ export const LotteryGameHeader: React.FC<LotteryGameHeaderProps> = ({
             <button
               type="button"
               onClick={() => navigate('/deposit')}
-              className="px-4 py-1.5 rounded-full bg-[#1C8AE6] hover:bg-[#2596F3] text-white text-[11px] font-extrabold shadow-sm active:scale-95 transition-transform cursor-pointer"
+              className="px-4 py-1.5 rounded-full l7-cta-gradient text-white text-[11px] font-extrabold shadow-sm active:scale-95 transition-transform cursor-pointer"
             >
               Deposit
             </button>
             <button
               type="button"
               onClick={() => navigate('/withdraw')}
-              className="px-4 py-1 rounded-full bg-[#1C2C72] border border-[#38BDF8]/40 text-[#DCE7FF] text-[11px] font-extrabold active:scale-95 transition-transform cursor-pointer"
+              className="px-4 py-1 rounded-full bg-[#F3F6FB] border border-slate-200 text-[#061852] text-[11px] font-extrabold active:scale-95 transition-transform cursor-pointer hover:bg-slate-100"
             >
               Withdraw
             </button>
           </div>
         </div>
 
-        {/* Announcement Strip matching Website Navy Theme */}
-        <div className="mt-2.5 rounded-full bg-[#080D29]/90 border border-[#1D2C73] text-slate-200 pl-3 pr-1.5 py-1 flex items-center gap-2 shadow-xs">
-          <Volume2 className="w-4 h-4 text-[#38BDF8] shrink-0" />
-          <div className="flex-1 overflow-hidden whitespace-nowrap text-[11px] font-medium text-slate-200 truncate">
+        {/* Announcement Strip matching Website White + Navy + Red Theme */}
+        <div className="mt-2.5 rounded-full bg-white/95 border border-white text-[#061852] pl-3 pr-1.5 py-1 flex items-center gap-2 shadow-xs">
+          <Volume2 className="w-4 h-4 text-[#E60012] shrink-0" />
+          <div className="flex-1 overflow-hidden whitespace-nowrap text-[11px] font-medium text-[#061852] truncate">
             {siteSettings.announcementText || 'Welcome to LOTTERY7! Live 24/7 draws synced in real time.'}
           </div>
           <button
@@ -130,8 +127,9 @@ export const LotteryGameHeader: React.FC<LotteryGameHeaderProps> = ({
         open={announcementOpen}
         onClose={() => setAnnouncementOpen(false)}
         title="Platform Announcement"
+        tone="light"
       >
-        <p className="text-xs text-slate-300 leading-relaxed">
+        <p className="text-xs text-slate-600 leading-relaxed">
           {siteSettings.announcementText || 'Welcome to LOTTERY7! Live draws are synced across all players.'}
         </p>
       </ModalSheet>
@@ -247,7 +245,7 @@ export const K3DiceFace: React.FC<{
   );
 };
 
-/* Dark Royal Navy Betting Slip Modal matching WinGoPage */
+/* White + Deep Navy + Crimson Red Betting Slip Modal matching WinGoPage */
 export const LotteryBetSlipModal: React.FC<{
   open: boolean;
   title: string;
@@ -265,23 +263,23 @@ export const LotteryBetSlipModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#061852]/55 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-t-3xl bg-[#0C1338] border-t border-[#2A429A] text-white overflow-hidden shadow-2xl"
+        className="w-full max-w-md rounded-t-3xl bg-white border-t-2 border-[#E60012] text-[#061852] overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="coral-gradient px-4 py-3 text-center text-white">
           <div className="text-sm font-black">{title}</div>
-          <div className="mt-1 inline-block rounded-lg bg-[#080D29] border border-white/25 text-[#FFD13B] px-3 py-0.5 text-xs font-extrabold">
+          <div className="mt-1 inline-block rounded-lg bg-white text-[#E60012] px-3 py-0.5 text-xs font-extrabold shadow-xs">
             Select: {selectionLabel}
           </div>
         </div>
 
         <div className="p-4 space-y-4">
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-bold text-slate-300">Unit (BDT)</span>
+            <span className="text-xs font-bold text-slate-600">Unit (BDT)</span>
             <div className="flex items-center gap-1.5">
               {UNITS.map((u) => (
                 <button
@@ -291,7 +289,7 @@ export const LotteryBetSlipModal: React.FC<{
                   className={`px-2.5 py-1.5 rounded-lg text-xs font-bold font-mono-num cursor-pointer ${
                     unitBdt === u
                       ? 'coral-gradient text-white shadow-xs'
-                      : 'bg-[#131E54] text-slate-200'
+                      : 'bg-[#F3F6FB] text-[#061852] border border-slate-200'
                   }`}
                 >
                   ৳{u}
@@ -301,22 +299,22 @@ export const LotteryBetSlipModal: React.FC<{
           </div>
 
           <div className="flex items-center justify-between gap-3">
-            <span className="text-xs font-bold text-slate-300">Quantity</span>
+            <span className="text-xs font-bold text-slate-600">Quantity</span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => setMult((m) => Math.max(1, m - 1))}
-                className="w-8 h-8 rounded-lg bg-[#1C8AE6] text-white font-black text-base cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-[#061852] text-white font-black text-base cursor-pointer"
               >
                 -
               </button>
-              <span className="w-12 text-center py-1 rounded-lg bg-[#080D29] border border-[#1D2C73] font-mono-num text-sm font-bold">
+              <span className="w-12 text-center py-1 rounded-lg bg-[#F3F6FB] border border-slate-200 text-[#061852] font-mono-num text-sm font-bold">
                 {mult}
               </span>
               <button
                 type="button"
                 onClick={() => setMult((m) => Math.min(100, m + 1))}
-                className="w-8 h-8 rounded-lg bg-[#1C8AE6] text-white font-black text-base cursor-pointer"
+                className="w-8 h-8 rounded-lg bg-[#E60012] text-white font-black text-base cursor-pointer"
               >
                 +
               </button>
@@ -330,7 +328,9 @@ export const LotteryBetSlipModal: React.FC<{
                 type="button"
                 onClick={() => setMult(m)}
                 className={`py-1.5 rounded-lg text-xs font-bold font-mono-num cursor-pointer ${
-                  mult === m ? 'bg-[#16B964] text-white' : 'bg-[#131E54] text-slate-300'
+                  mult === m
+                    ? 'bg-[#16B964] text-white'
+                    : 'bg-[#F3F6FB] text-[#061852] border border-slate-200'
                 }`}
               >
                 X{m}
@@ -338,11 +338,11 @@ export const LotteryBetSlipModal: React.FC<{
             ))}
           </div>
 
-          <div className="rounded-xl bg-[#080D29] border border-[#1D2C73] px-3 py-2 flex items-center justify-between text-xs">
-            <span className="text-slate-300 font-semibold">Total Stake</span>
-            <span className="font-mono-num font-black text-[#38BDF8]">
+          <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 px-3 py-2 flex items-center justify-between text-xs">
+            <span className="text-slate-600 font-semibold">Total Stake</span>
+            <span className="font-mono-num font-black text-[#E60012]">
               {formatUsdFromBdt(totalBdt)}{' '}
-              <span className="text-[11px] font-bold text-[#9BA8D6]">(৳{totalBdt.toFixed(2)})</span>
+              <span className="text-[11px] font-bold text-slate-500">(৳{totalBdt.toFixed(2)})</span>
             </span>
           </div>
 
@@ -350,7 +350,7 @@ export const LotteryBetSlipModal: React.FC<{
             <button
               type="button"
               onClick={onClose}
-              className="py-2.5 rounded-full bg-[#242F73] text-slate-200 text-sm font-bold cursor-pointer"
+              className="py-2.5 rounded-full bg-slate-100 text-[#061852] text-sm font-bold cursor-pointer hover:bg-slate-200"
             >
               Cancel
             </button>

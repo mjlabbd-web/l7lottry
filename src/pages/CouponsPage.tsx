@@ -9,9 +9,9 @@ export const CouponsPage: React.FC = () => {
   const [tab, setTab] = useState<CouponTab>('Unused');
 
   return (
-    <div className="min-h-screen bg-[#060A1F] text-slate-100">
-      <header className="sticky top-0 z-30 bg-[#0B1238] text-white">
-        <div className="max-w-4xl mx-auto h-[50px] px-3 flex items-center justify-between border-b border-[#1D2C73]">
+    <div className="min-h-screen bg-[#F3F6FB] text-[#0B1F5C]">
+      <header className="sticky top-0 z-30 coral-gradient text-white border-b-2 border-[#E60012]">
+        <div className="max-w-4xl mx-auto h-[50px] px-3 flex items-center justify-between border-b border-white/15">
           <button
             type="button"
             onClick={() => navigate(-1)}
@@ -24,8 +24,8 @@ export const CouponsPage: React.FC = () => {
           <span className="w-[38px]" aria-hidden="true" />
         </div>
 
-        {/* L7 Royal Blue Tab Strip */}
-        <div className="coral-gradient grid grid-cols-3 text-white">
+        {/* L7 Navy & Red Tab Strip */}
+        <div className="grid grid-cols-3 text-white">
           {(['Unused', 'Used', 'Expired'] as CouponTab[]).map((item) => {
             const active = tab === item;
             return (
@@ -34,13 +34,13 @@ export const CouponsPage: React.FC = () => {
                 type="button"
                 onClick={() => setTab(item)}
                 className={`relative py-2.5 text-[14.5px] font-medium text-center transition-opacity cursor-pointer ${
-                  active ? 'font-semibold opacity-100 text-[#FFD13B]' : 'opacity-90'
+                  active ? 'font-bold opacity-100 text-white' : 'opacity-80 hover:opacity-100'
                 }`}
               >
                 <span>{item}</span>
                 {active && (
                   <span
-                    className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-b-[6px] border-b-[#060A1F]"
+                    className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-b-[6px] border-b-[#F3F6FB]"
                     aria-hidden="true"
                   />
                 )}
@@ -57,7 +57,7 @@ export const CouponsPage: React.FC = () => {
           draggable={false}
           className="w-56 h-auto object-contain opacity-80"
         />
-        <div className="mt-2 text-[14px] text-[#9BA8D6] font-medium">No data</div>
+        <div className="mt-2 text-[14px] text-slate-500 font-medium">No data</div>
       </div>
     </div>
   );

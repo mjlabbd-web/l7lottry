@@ -163,7 +163,7 @@ export const FiveDPage: React.FC = () => {
   const letters = ['A', 'B', 'C', 'D', 'E'];
 
   return (
-    <div className="min-h-screen bg-[#060A1F] text-white pb-8 max-w-md mx-auto shadow-xl">
+    <div className="min-h-screen bg-[#F3F6FB] text-[#0B1F5C] pb-8 max-w-md mx-auto shadow-xl">
       <LotteryGameHeader
         title="5D"
         soundOn={soundOn}
@@ -172,7 +172,7 @@ export const FiveDPage: React.FC = () => {
 
       <div className="px-3 -mt-8 space-y-3">
         {/* 4 Mode Tabs */}
-        <div className="rounded-2xl bg-[#0C1338] p-1.5 grid grid-cols-4 gap-1 shadow-md border border-[#1D2C73]">
+        <div className="rounded-2xl bg-white p-1.5 grid grid-cols-4 gap-1 shadow-sm border border-slate-200">
           {LOTTERY_INTERVALS.map((item) => {
             const active = mode === item.key;
             return (
@@ -182,13 +182,13 @@ export const FiveDPage: React.FC = () => {
                 onClick={() => setMode(item.key)}
                 className={`rounded-xl py-2.5 flex flex-col items-center justify-center transition-all cursor-pointer ${
                   active
-                    ? 'coral-gradient text-white shadow-sm'
-                    : 'text-[#9BA8D6] hover:bg-white/5'
+                    ? 'l7-cta-gradient text-white shadow-sm'
+                    : 'text-slate-500 hover:bg-slate-50'
                 }`}
               >
                 <div
                   className={`w-8 h-8 rounded-full flex items-center justify-center mb-1 ${
-                    active ? 'bg-white/20 text-white' : 'bg-[#080D29] text-[#7988BA]'
+                    active ? 'bg-white/20 text-white' : 'bg-[#F3F6FB] text-slate-400'
                   }`}
                 >
                   <Clock className="w-4.5 h-4.5" />
@@ -201,8 +201,8 @@ export const FiveDPage: React.FC = () => {
         </div>
 
         {/* Latest Lottery Results Strip (A B C D E = SUM) */}
-        <div className="rounded-2xl bg-[#0C1338] px-3.5 py-3 shadow-md border border-[#1D2C73] flex items-center justify-between gap-2">
-          <div className="text-[11.5px] font-medium text-[#9BA8D6] leading-tight shrink-0">
+        <div className="rounded-2xl bg-white px-3.5 py-3 shadow-sm border border-slate-200 flex items-center justify-between gap-2">
+          <div className="text-[11.5px] font-semibold text-slate-500 leading-tight shrink-0">
             Lottery
             <br />
             results
@@ -210,15 +210,15 @@ export const FiveDPage: React.FC = () => {
           <div className="flex items-center gap-1.5">
             {latestDraw.digits.map((digit, i) => (
               <div key={i} className="flex flex-col items-center gap-0.5">
-                <span className="w-8 h-8 rounded-full bg-[#080D29] border border-[#243B8A] text-white text-xs font-extrabold font-mono-num flex items-center justify-center">
+                <span className="w-8 h-8 rounded-full bg-[#F3F6FB] border border-slate-300 text-[#061852] text-xs font-extrabold font-mono-num flex items-center justify-center">
                   {digit}
                 </span>
-                <span className="text-[10px] font-semibold text-[#9BA8D6]">{letters[i]}</span>
+                <span className="text-[10px] font-semibold text-slate-500">{letters[i]}</span>
               </div>
             ))}
-            <span className="text-[#9BA8D6] font-bold text-xs -mt-3 px-0.5">=</span>
+            <span className="text-slate-400 font-bold text-xs -mt-3 px-0.5">=</span>
             <div className="flex flex-col items-center gap-0.5 -mt-3">
-              <span className="w-9 h-9 rounded-full coral-gradient text-white text-xs font-black font-mono-num flex items-center justify-center shadow-sm">
+              <span className="w-9 h-9 rounded-full l7-cta-gradient text-white text-xs font-black font-mono-num flex items-center justify-center shadow-sm">
                 {latestDraw.sum}
               </span>
             </div>
@@ -226,48 +226,48 @@ export const FiveDPage: React.FC = () => {
         </div>
 
         {/* Main 5D Card: Period + 5-Reel Stage + A/B/C/D/E/SUM Controls */}
-        <div className="rounded-2xl bg-[#0C1338] p-3.5 shadow-md border border-[#1D2C73] space-y-3.5">
+        <div className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 space-y-3.5">
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-[#9BA8D6]">Period</span>
+                <span className="text-xs font-medium text-slate-500">Period</span>
                 <button
                   type="button"
                   onClick={() => setHowToOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#38BDF8]/60 bg-[#080D29] px-2.5 py-0.5 text-[11px] font-semibold text-[#38BDF8] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#E60012] bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#E60012] cursor-pointer"
                 >
                   <HelpCircle className="w-3 h-3" />
                   <span>How to play</span>
                 </button>
               </div>
-              <div className="text-[17px] font-extrabold font-mono-num tracking-tight text-white">
+              <div className="text-[17px] font-extrabold font-mono-num tracking-tight text-[#061852]">
                 {periodId}
               </div>
             </div>
 
             <div className="text-right space-y-1.5">
-              <div className="text-xs font-medium text-[#9BA8D6]">Time remaining</div>
+              <div className="text-xs font-medium text-slate-500">Time remaining</div>
               <div className="flex items-center justify-end gap-1 font-mono-num">
-                <span className="w-6 h-7 rounded bg-[#080D29] border border-[#1D2C73] text-[#38BDF8] font-black text-base flex items-center justify-center">
+                <span className="w-6 h-7 rounded bg-[#061852] text-white font-black text-base flex items-center justify-center">
                   {mins[0]}
                 </span>
-                <span className="w-6 h-7 rounded bg-[#080D29] border border-[#1D2C73] text-[#38BDF8] font-black text-base flex items-center justify-center">
+                <span className="w-6 h-7 rounded bg-[#061852] text-white font-black text-base flex items-center justify-center">
                   {mins[1]}
                 </span>
-                <span className="text-[#38BDF8] font-black text-base px-0.5">:</span>
-                <span className="w-6 h-7 rounded bg-[#080D29] border border-[#1D2C73] text-white font-black text-base flex items-center justify-center">
+                <span className="text-[#E60012] font-black text-base px-0.5">:</span>
+                <span className="w-6 h-7 rounded bg-[#E60012] text-white font-black text-base flex items-center justify-center">
                   {secs[0]}
                 </span>
-                <span className="w-6 h-7 rounded bg-[#080D29] border border-[#1D2C73] text-white font-black text-base flex items-center justify-center">
+                <span className="w-6 h-7 rounded bg-[#E60012] text-white font-black text-base flex items-center justify-center">
                   {secs[1]}
                 </span>
               </div>
             </div>
           </div>
 
-          {/* 5-Reel Stage harmonized with Royal Navy */}
-          <div className="relative rounded-xl bg-gradient-to-r from-[#1EA3EC] via-[#0EA5E9] to-[#16B964] p-2 shadow-inner">
-            <div className="rounded-lg bg-[#052B2B] p-1.5 grid grid-cols-5 gap-1.5 relative overflow-hidden">
+          {/* 5-Reel Stage harmonized with Deep Navy + Crimson Red */}
+          <div className="relative rounded-xl bg-gradient-to-r from-[#061852] via-[#00227A] to-[#E60012] p-2 shadow-inner">
+            <div className="rounded-lg bg-[#05123D] p-1.5 grid grid-cols-5 gap-1.5 relative overflow-hidden">
               {latestDraw.digits.map((digit, i) => {
                 const isFirst = i === 0;
                 const prevDigit = (digit + 9) % 10;
@@ -275,14 +275,14 @@ export const FiveDPage: React.FC = () => {
                 return (
                   <div
                     key={i}
-                    className={`rounded-md bg-[#121D4A] border border-white/10 h-[94px] flex flex-col items-center justify-between py-1 overflow-hidden relative ${
+                    className={`rounded-md bg-[#0B1E59] border border-white/15 h-[94px] flex flex-col items-center justify-between py-1 overflow-hidden relative ${
                       spinning ? 'animate-pulse' : ''
                     }`}
                   >
                     <span className="text-[11px] font-bold text-white/35 -mt-2">{prevDigit}</span>
                     <span
                       className={`w-11 h-11 rounded-full flex items-center justify-center text-[22px] font-black font-mono-num shadow-sm ${
-                        isFirst ? 'bg-[#16B964] text-white' : 'bg-[#080D29] border border-[#38BDF8]/40 text-white'
+                        isFirst ? 'bg-[#E60012] text-white' : 'bg-white text-[#061852]'
                       }`}
                     >
                       {digit}
@@ -293,11 +293,11 @@ export const FiveDPage: React.FC = () => {
               })}
 
               {isLocked && (
-                <div className="absolute inset-0 bg-black/65 backdrop-blur-[1.5px] flex items-center justify-center gap-3 z-10">
-                  <span className="w-16 h-20 rounded-xl bg-[#080D29] border border-[#38BDF8]/60 text-[#38BDF8] font-mono-num text-5xl font-black flex items-center justify-center shadow-lg">
+                <div className="absolute inset-0 bg-[#061852]/75 backdrop-blur-[1.5px] flex items-center justify-center gap-3 z-10">
+                  <span className="w-16 h-20 rounded-xl bg-white border-2 border-[#E60012] text-[#E60012] font-mono-num text-5xl font-black flex items-center justify-center shadow-lg">
                     0
                   </span>
-                  <span className="w-16 h-20 rounded-xl bg-[#080D29] border border-[#38BDF8]/60 text-white font-mono-num text-5xl font-black flex items-center justify-center shadow-lg">
+                  <span className="w-16 h-20 rounded-xl bg-white border-2 border-[#E60012] text-[#061852] font-mono-num text-5xl font-black flex items-center justify-center shadow-lg">
                     {remaining}
                   </span>
                 </div>
@@ -306,7 +306,7 @@ export const FiveDPage: React.FC = () => {
           </div>
 
           {/* A / B / C / D / E / SUM Tabs */}
-          <div className="flex items-center gap-1.5 border-b border-white/10 pb-1">
+          <div className="flex items-center gap-1.5 border-b border-slate-200 pb-1">
             {POS_TABS.map((t) => {
               const active = posTab === t;
               return (
@@ -316,8 +316,8 @@ export const FiveDPage: React.FC = () => {
                   onClick={() => setPosTab(t)}
                   className={`px-3.5 py-2 text-sm font-extrabold transition-all cursor-pointer ${
                     active
-                      ? 'coral-gradient text-white rounded-t-2xl rounded-b-sm shadow-xs'
-                      : 'text-[#9BA8D6] bg-[#080D29] rounded-t-xl border border-b-0 border-[#1D2C73]'
+                      ? 'l7-cta-gradient text-white rounded-t-2xl rounded-b-sm shadow-xs'
+                      : 'text-slate-600 bg-[#F3F6FB] rounded-t-xl border border-b-0 border-slate-200'
                   }`}
                 >
                   {t}
@@ -368,10 +368,10 @@ export const FiveDPage: React.FC = () => {
                   onClick={() => openSlip(`5D:${posTab}:${n}`, `${posTab} Number ${n} (9X)`)}
                   className="flex flex-col items-center active:scale-90 transition-transform cursor-pointer"
                 >
-                  <span className="w-10 h-10 rounded-full border border-[#38BDF8]/50 bg-[#080D29] text-white font-bold text-sm font-mono-num flex items-center justify-center hover:border-[#38BDF8] hover:bg-[#131E54]">
+                  <span className="w-10 h-10 rounded-full border border-slate-300 bg-[#F3F6FB] text-[#061852] font-bold text-sm font-mono-num flex items-center justify-center hover:border-[#E60012] hover:text-[#E60012] hover:bg-rose-50">
                     {n}
                   </span>
-                  <span className="mt-1 text-[10.5px] font-semibold text-[#9BA8D6]">9X</span>
+                  <span className="mt-1 text-[10.5px] font-semibold text-slate-500">9X</span>
                 </button>
               ))}
             </div>
@@ -395,8 +395,8 @@ export const FiveDPage: React.FC = () => {
                 onClick={() => setHistoryTab(t.id)}
                 className={`py-2.5 rounded-xl text-xs font-bold shadow-sm cursor-pointer ${
                   active
-                    ? 'coral-gradient text-white'
-                    : 'bg-[#0C1338] text-slate-300 border border-[#1D2C73]'
+                    ? 'l7-cta-gradient text-white'
+                    : 'bg-white text-slate-600 border border-slate-200'
                 }`}
               >
                 {t.label}
@@ -406,7 +406,7 @@ export const FiveDPage: React.FC = () => {
         </div>
 
         {/* History Table */}
-        <div className="rounded-2xl bg-[#0C1338] overflow-hidden shadow-md border border-[#1D2C73]">
+        <div className="rounded-2xl bg-white overflow-hidden shadow-sm border border-slate-200">
           {historyTab === 'history' && (
             <>
               <div className="grid grid-cols-[1.4fr_1.4fr_0.6fr] coral-gradient text-white text-xs font-bold py-2.5 px-3 text-center">
@@ -414,26 +414,26 @@ export const FiveDPage: React.FC = () => {
                 <span>Result</span>
                 <span>Sum</span>
               </div>
-              <div className="divide-y divide-white/10">
+              <div className="divide-y divide-slate-100">
                 {currentHistory.slice(0, 15).map((row) => (
                   <div
                     key={row.period}
                     className="grid grid-cols-[1.4fr_1.4fr_0.6fr] items-center py-2.5 px-3 text-xs text-center"
                   >
-                    <span className="text-left font-mono-num font-semibold text-slate-200 truncate">
+                    <span className="text-left font-mono-num font-semibold text-[#061852] truncate">
                       {row.period}
                     </span>
                     <div className="flex items-center justify-center gap-1">
                       {row.digits.map((d, i) => (
                         <span
                           key={i}
-                          className="w-5 h-5 rounded-full border border-[#38BDF8]/40 bg-[#080D29] text-[10.5px] font-bold font-mono-num text-white flex items-center justify-center"
+                          className="w-5 h-5 rounded-full border border-slate-300 bg-[#F3F6FB] text-[10.5px] font-bold font-mono-num text-[#061852] flex items-center justify-center"
                         >
                           {d}
                         </span>
                       ))}
                     </div>
-                    <span className="w-6 h-6 mx-auto rounded-full coral-gradient text-white text-[11px] font-black font-mono-num flex items-center justify-center">
+                    <span className="w-6 h-6 mx-auto rounded-full l7-cta-gradient text-white text-[11px] font-black font-mono-num flex items-center justify-center">
                       {row.sum}
                     </span>
                   </div>
@@ -444,7 +444,7 @@ export const FiveDPage: React.FC = () => {
 
           {historyTab === 'chart' && (
             <div className="p-3 space-y-2 text-xs">
-              <div className="font-bold text-white">Recent 5D Sums (Big ≥ 23)</div>
+              <div className="font-bold text-[#061852]">Recent 5D Sums (Big ≥ 23)</div>
               <div className="flex flex-wrap gap-1.5">
                 {currentHistory.slice(0, 18).map((row) => (
                   <span
@@ -461,28 +461,28 @@ export const FiveDPage: React.FC = () => {
           )}
 
           {historyTab === 'myhistory' && (
-            <div className="divide-y divide-white/10">
+            <div className="divide-y divide-slate-100">
               {myFiveDBets.length === 0 ? (
-                <div className="py-8 text-center text-xs text-[#9BA8D6] font-semibold">
+                <div className="py-8 text-center text-xs text-slate-500 font-semibold">
                   No 5D bets yet.
                 </div>
               ) : (
                 myFiveDBets.slice(0, 20).map((b) => (
                   <div key={b.id} className="px-3 py-2.5 flex items-center justify-between text-xs">
                     <div>
-                      <div className="font-bold text-white">
+                      <div className="font-bold text-[#061852]">
                         {b.selection.replace('5D:', '').replace(':', ' · ')}
                       </div>
-                      <div className="font-mono-num text-[10px] text-[#9BA8D6]">{b.period}</div>
+                      <div className="font-mono-num text-[10px] text-slate-500">{b.period}</div>
                     </div>
                     <div className="text-right">
                       <div
                         className={`font-extrabold ${
                           b.status === 'Won'
-                            ? 'text-emerald-400'
+                            ? 'text-[#059669]'
                             : b.status === 'Lost'
-                            ? 'text-rose-400'
-                            : 'text-amber-300'
+                            ? 'text-[#E60012]'
+                            : 'text-[#D97706]'
                         }`}
                       >
                         {b.status === 'Won'
@@ -491,7 +491,7 @@ export const FiveDPage: React.FC = () => {
                           ? `-${formatUsdFromBdt(b.amount)}`
                           : 'Pending'}
                       </div>
-                      <div className="text-[10px] text-[#9BA8D6]">
+                      <div className="text-[10px] text-slate-500">
                         {formatUsdFromBdt(b.amount)}
                       </div>
                     </div>
@@ -515,6 +515,7 @@ export const FiveDPage: React.FC = () => {
         open={resultModal.open}
         onClose={() => setResultModal((p) => ({ ...p, open: false }))}
         title={resultModal.won ? 'Congratulations!' : 'Result Settled'}
+        tone="light"
       >
         {resultModal.result && (
           <div className="text-center space-y-3">
@@ -522,42 +523,52 @@ export const FiveDPage: React.FC = () => {
               {resultModal.result.digits.map((d, i) => (
                 <span
                   key={i}
-                  className="w-9 h-9 rounded-full bg-white text-slate-900 font-black font-mono-num flex items-center justify-center"
+                  className="w-9 h-9 rounded-full bg-[#061852] text-white font-black font-mono-num flex items-center justify-center"
                 >
                   {d}
                 </span>
               ))}
             </div>
-            <div className="text-xs text-slate-300">
-              Sum: <b className="text-white">{resultModal.result.sum}</b> ({resultModal.result.size} ·{' '}
+            <div className="text-xs text-slate-600">
+              Sum: <b className="text-[#061852]">{resultModal.result.sum}</b> ({resultModal.result.size} ·{' '}
               {resultModal.result.parity})
             </div>
             {resultModal.won ? (
-              <div className="rounded-xl bg-emerald-500/20 border border-emerald-400/40 p-3">
-                <div className="text-xl font-black text-emerald-300 font-mono-num">
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
+                <div className="text-xl font-black text-[#059669] font-mono-num">
                   +{formatUsdFromBdt(resultModal.payout)}
                 </div>
-                <div className="text-[11px] text-emerald-200/80 mt-0.5">
+                <div className="text-[11px] text-emerald-700 mt-0.5">
                   ৳{resultModal.payout.toFixed(2)} credited (2% fee -৳{resultModal.fee.toFixed(2)})
                 </div>
               </div>
             ) : (
-              <div className="text-sm font-bold text-slate-300">Better luck next draw!</div>
+              <div className="text-sm font-bold text-slate-600">Better luck next draw!</div>
             )}
           </div>
         )}
       </ModalSheet>
 
-      <ModalSheet open={howToOpen} onClose={() => setHowToOpen(false)} title="How to Play 5D">
-        <div className="space-y-2 text-xs text-slate-300 leading-relaxed">
+      <ModalSheet
+        open={howToOpen}
+        onClose={() => setHowToOpen(false)}
+        title="How to Play 5D"
+        tone="light"
+      >
+        <div className="space-y-2 text-xs text-slate-600 leading-relaxed">
           <p>1. Five digits (A, B, C, D, E) from 0 to 9 are drawn every round.</p>
           <p>2. Pick a position (A–E) or SUM and bet Big/Small/Odd/Even (2X) or exact digit (9X).</p>
           <p>3. Balance at top shows USD ($) equivalent. Win payouts deduct a 2% charge (0% on loss).</p>
         </div>
       </ModalSheet>
 
-      <ModalSheet open={depositOpen} onClose={() => setDepositOpen(false)} title="Deposit Required">
-        <div className="space-y-3 text-xs text-slate-300">
+      <ModalSheet
+        open={depositOpen}
+        onClose={() => setDepositOpen(false)}
+        title="Deposit Required"
+        tone="light"
+      >
+        <div className="space-y-3 text-xs text-slate-600">
           <p>Please make a deposit first before placing any 5D bet.</p>
           <button
             type="button"
@@ -565,7 +576,7 @@ export const FiveDPage: React.FC = () => {
               setDepositOpen(false);
               navigate('/deposit');
             }}
-            className="w-full py-2.5 rounded-full bg-[#F5C52C] text-slate-950 font-extrabold cursor-pointer"
+            className="w-full py-2.5 rounded-full l7-cta-gradient text-white font-extrabold cursor-pointer"
           >
             Go to Deposit
           </button>

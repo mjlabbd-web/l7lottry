@@ -58,9 +58,9 @@ export const ActivityPage: React.FC = () => {
 
   return (
     <AppShell showBack>
-      <div className="pb-8 bg-[#060A1F]">
-        {/* Blue Gradient Bonus Header */}
-        <div className="bg-gradient-to-b from-[#1AA3E8] to-[#1A4DA8] px-4 pt-4 pb-5 text-white text-center space-y-4">
+      <div className="pb-8 bg-[#F3F6FB]">
+        {/* Navy-to-Crimson Wave Bonus Header */}
+        <div className="l7-hero-wave px-4 pt-4 pb-5 text-white text-center space-y-4">
           <div className="grid grid-cols-2">
             <div className="border-r border-white/25 pr-2">
               <div className="text-[12px] text-white/90 font-medium">Today&apos;s bonus</div>
@@ -79,14 +79,14 @@ export const ActivityPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setDetailsOpen(true)}
-            className="mx-auto inline-flex items-center justify-center rounded-full bg-white text-[#1A5FB4] px-9 py-2 text-[14px] font-bold shadow-sm active:scale-95 transition-transform cursor-pointer"
+            className="mx-auto inline-flex items-center justify-center rounded-full bg-white text-[#061852] px-9 py-2 text-[14px] font-bold shadow-sm active:scale-95 transition-transform cursor-pointer"
           >
             Bonus details
           </button>
         </div>
 
-        {/* Thin Crimson Accent Line separating header from dark navy body */}
-        <div className="h-[1.5px] w-full bg-[#C82333]/90" aria-hidden="true" />
+        {/* Thin Crimson Accent Line */}
+        <div className="h-[2px] w-full bg-[#E60012]" aria-hidden="true" />
 
         <div className="px-3 pt-4 space-y-3.5">
           {/* 4 Activity Quick Icons Row */}
@@ -100,9 +100,9 @@ export const ActivityPage: React.FC = () => {
                 src="/assets/icons/act_award.png"
                 alt="Activity Award"
                 draggable={false}
-                className="w-12 h-12 rounded-xl object-cover ring-1 ring-rose-400/50 shadow-[0_4px_14px_rgba(244,63,94,0.3)] group-active:scale-95 transition-transform"
+                className="w-12 h-12 rounded-xl object-cover ring-1 ring-rose-400/50 shadow-sm group-active:scale-95 transition-transform"
               />
-              <span className="text-[11px] font-medium text-[#D5DFF8] leading-tight">
+              <span className="text-[11px] font-semibold text-[#0B1F5C] leading-tight">
                 Activity Award
               </span>
             </button>
@@ -116,9 +116,9 @@ export const ActivityPage: React.FC = () => {
                 src="/assets/icons/act_invite.png"
                 alt="Invitation bonus"
                 draggable={false}
-                className="w-12 h-12 rounded-xl object-cover ring-1 ring-sky-400/50 shadow-[0_4px_14px_rgba(56,189,248,0.3)] group-active:scale-95 transition-transform"
+                className="w-12 h-12 rounded-xl object-cover ring-1 ring-sky-400/50 shadow-sm group-active:scale-95 transition-transform"
               />
-              <span className="text-[11px] font-medium text-[#D5DFF8] leading-tight">
+              <span className="text-[11px] font-semibold text-[#0B1F5C] leading-tight">
                 Invitation bonus
               </span>
             </button>
@@ -132,9 +132,9 @@ export const ActivityPage: React.FC = () => {
                 src="/assets/icons/act_rebate.png"
                 alt="Betting rebate"
                 draggable={false}
-                className="w-12 h-12 rounded-xl object-cover ring-1 ring-amber-400/50 shadow-[0_4px_14px_rgba(245,158,11,0.3)] group-active:scale-95 transition-transform"
+                className="w-12 h-12 rounded-xl object-cover ring-1 ring-amber-400/50 shadow-sm group-active:scale-95 transition-transform"
               />
-              <span className="text-[11px] font-medium text-[#D5DFF8] leading-tight">
+              <span className="text-[11px] font-semibold text-[#0B1F5C] leading-tight">
                 Betting rebate
               </span>
             </button>
@@ -148,9 +148,9 @@ export const ActivityPage: React.FC = () => {
                 src="/assets/icons/act_jackpot.png"
                 alt="Super Jackpot"
                 draggable={false}
-                className="w-12 h-12 rounded-xl object-cover ring-1 ring-emerald-400/50 shadow-[0_4px_14px_rgba(16,185,129,0.3)] group-active:scale-95 transition-transform"
+                className="w-12 h-12 rounded-xl object-cover ring-1 ring-emerald-400/50 shadow-sm group-active:scale-95 transition-transform"
               />
-              <span className="text-[11px] font-medium text-[#D5DFF8] leading-tight">
+              <span className="text-[11px] font-semibold text-[#0B1F5C] leading-tight">
                 Super Jackpot
               </span>
             </button>
@@ -161,7 +161,7 @@ export const ActivityPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('/gift')}
-              className="rounded-xl bg-[#0C1338] overflow-hidden shadow-md border border-[#1D2C73] text-left flex flex-col active:scale-[0.99] transition-transform cursor-pointer"
+              className="rounded-xl bg-white overflow-hidden shadow-sm border border-slate-200 text-left flex flex-col active:scale-[0.99] transition-transform cursor-pointer"
             >
               <img
                 src="/assets/icons/act_gifts_art.png"
@@ -170,8 +170,8 @@ export const ActivityPage: React.FC = () => {
                 className="w-full h-28 object-cover block"
               />
               <div className="p-3 flex-1">
-                <div className="text-[15px] font-bold text-white">Gifts</div>
-                <div className="text-[11px] text-[#A8B4DC] mt-1 leading-snug">
+                <div className="text-[15px] font-bold text-[#061852]">Gifts</div>
+                <div className="text-[11px] text-slate-500 mt-1 leading-snug">
                   Enter the redemption code to receive gift rewards
                 </div>
               </div>
@@ -180,7 +180,7 @@ export const ActivityPage: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('/attendance')}
-              className="rounded-xl bg-[#0C1338] overflow-hidden shadow-md border border-[#1D2C73] text-left flex flex-col active:scale-[0.99] transition-transform cursor-pointer"
+              className="rounded-xl bg-white overflow-hidden shadow-sm border border-slate-200 text-left flex flex-col active:scale-[0.99] transition-transform cursor-pointer"
             >
               <img
                 src="/assets/icons/act_attendance_art.png"
@@ -189,8 +189,8 @@ export const ActivityPage: React.FC = () => {
                 className="w-full h-28 object-cover block"
               />
               <div className="p-3 flex-1">
-                <div className="text-[15px] font-bold text-white">Attendance bonus</div>
-                <div className="text-[11px] text-[#A8B4DC] mt-1 leading-snug">
+                <div className="text-[15px] font-bold text-[#061852]">Attendance bonus</div>
+                <div className="text-[11px] text-slate-500 mt-1 leading-snug">
                   The more consecutive days you sign in, the higher the reward will be.
                 </div>
               </div>
@@ -204,7 +204,7 @@ export const ActivityPage: React.FC = () => {
                 key={banner.id}
                 type="button"
                 onClick={() => setBannerSheet(banner.id)}
-                className="w-full rounded-2xl bg-[#0C1338] overflow-hidden shadow-md border border-[#1D2C73] text-left active:scale-[0.99] transition-transform cursor-pointer block"
+                className="w-full rounded-2xl bg-white overflow-hidden shadow-sm border border-slate-200 text-left active:scale-[0.99] transition-transform cursor-pointer block"
               >
                 <img
                   src={banner.image}
@@ -213,8 +213,8 @@ export const ActivityPage: React.FC = () => {
                   className="w-full h-auto block select-none"
                   draggable={false}
                 />
-                <div className="px-3.5 py-2.5 bg-[#0C1338] border-t border-[#1D2C73]/80">
-                  <div className="text-[13.5px] font-bold text-white leading-snug">
+                <div className="px-3.5 py-2.5 bg-white border-t border-slate-200">
+                  <div className="text-[13.5px] font-bold text-[#061852] leading-snug">
                     {banner.caption}
                   </div>
                 </div>
@@ -225,17 +225,17 @@ export const ActivityPage: React.FC = () => {
       </div>
 
       {/* Bonus Details Sheet */}
-      <ModalSheet open={detailsOpen} onClose={() => setDetailsOpen(false)} title="Bonus Details (Demo)">
-        <div className="space-y-3 text-xs text-slate-300">
-          <div className="flex justify-between py-2 border-b border-white/10">
+      <ModalSheet open={detailsOpen} onClose={() => setDetailsOpen(false)} title="Bonus Details (Demo)" tone="light">
+        <div className="space-y-3 text-xs text-slate-600">
+          <div className="flex justify-between py-2 border-b border-slate-200">
             <span>Today&apos;s Demo Bonus</span>
-            <span className="font-bold text-white font-mono-num">৳{todayBonus.toFixed(2)}</span>
+            <span className="font-bold text-[#061852] font-mono-num">৳{todayBonus.toFixed(2)}</span>
           </div>
-          <div className="flex justify-between py-2 border-b border-white/10">
+          <div className="flex justify-between py-2 border-b border-slate-200">
             <span>Cumulative Bonus</span>
-            <span className="font-bold text-[#38BDF8] font-mono-num">৳{totalBonus.toFixed(2)}</span>
+            <span className="font-bold text-[#E60012] font-mono-num">৳{totalBonus.toFixed(2)}</span>
           </div>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-500">
             Tap any of the 4 Activity icons, Attendance Bonus, First Deposit Bonus, or Mysterious Gift
             to claim simulated rewards.
           </p>
@@ -243,9 +243,9 @@ export const ActivityPage: React.FC = () => {
       </ModalSheet>
 
       {/* Gift Redeem Sheet */}
-      <ModalSheet open={giftModalOpen} onClose={() => setGiftModalOpen(false)} title="Redeem Demo Gift">
+      <ModalSheet open={giftModalOpen} onClose={() => setGiftModalOpen(false)} title="Redeem Demo Gift" tone="light">
         <form onSubmit={handleGiftRedeem} className="space-y-3">
-          <label className="block text-xs font-semibold text-slate-300">
+          <label className="block text-xs font-semibold text-[#061852]">
             Enter Gift Code (Demo code: L7GIFT88)
           </label>
           <input
@@ -253,7 +253,7 @@ export const ActivityPage: React.FC = () => {
             value={giftCode}
             onChange={(e) => setGiftCode(e.target.value)}
             placeholder="Enter gift code"
-            className="w-full rounded-xl bg-[#080D29] border border-[#1D2C73] px-3.5 py-2.5 text-sm font-semibold text-white focus:outline-none focus:border-[#38BDF8]"
+            className="w-full rounded-xl bg-[#F3F6FB] border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#061852] focus:outline-none focus:border-[#061852]"
           />
           <button
             type="submit"
@@ -269,6 +269,7 @@ export const ActivityPage: React.FC = () => {
         open={attendanceOpen}
         onClose={() => setAttendanceOpen(false)}
         title="Attendance Bonus (7-Day Streak)"
+        tone="light"
       >
         <div className="space-y-3">
           <div className="grid grid-cols-4 gap-2">
@@ -277,12 +278,12 @@ export const ActivityPage: React.FC = () => {
                 key={amt}
                 className={`rounded-xl p-2 text-center border ${
                   i === 0 && checkedInToday
-                    ? 'border-[#16B964] bg-emerald-950/50'
-                    : 'border-[#1D2C73] bg-[#131E54]'
+                    ? 'border-emerald-300 bg-emerald-50'
+                    : 'border-slate-200 bg-[#F3F6FB]'
                 }`}
               >
-                <div className="text-[10px] font-semibold text-slate-300">Day {i + 1}</div>
-                <div className="text-xs font-extrabold text-[#38BDF8] font-mono-num mt-0.5">
+                <div className="text-[10px] font-semibold text-slate-600">Day {i + 1}</div>
+                <div className="text-xs font-extrabold text-[#E60012] font-mono-num mt-0.5">
                   ৳{amt}
                 </div>
               </div>
@@ -299,7 +300,7 @@ export const ActivityPage: React.FC = () => {
             }}
             className={`w-full py-2.5 rounded-full text-sm font-bold cursor-pointer ${
               checkedInToday
-                ? 'bg-slate-700 text-slate-400 cursor-not-allowed'
+                ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
                 : 'l7-cta-gradient text-white'
             }`}
           >
@@ -313,8 +314,9 @@ export const ActivityPage: React.FC = () => {
         open={bannerSheet === 'ads-fund'}
         onClose={() => setBannerSheet(null)}
         title="L7 LOTTERY ADS FUND"
+        tone="light"
       >
-        <div className="space-y-3 text-xs text-slate-300">
+        <div className="space-y-3 text-xs text-slate-600">
           <p>
             Become a BIG Agent in L7 LOTTERY and earn tiered invite rewards from 10 invites (৳1,000)
             up to 200 invites (৳25,000).
@@ -337,7 +339,7 @@ export const ActivityPage: React.FC = () => {
                   setBannerSheet(null);
                 }
               }}
-              className="py-2.5 rounded-full border border-[#38BDF8]/60 text-[#60C5FF] font-bold cursor-pointer"
+              className="py-2.5 rounded-full border border-[#061852]/40 text-[#061852] font-bold cursor-pointer hover:bg-slate-50"
             >
               Claim ৳100 Demo
             </button>
@@ -350,8 +352,9 @@ export const ActivityPage: React.FC = () => {
         open={bannerSheet === 'wingo-6wins'}
         onClose={() => setBannerSheet(null)}
         title="WinGo Bonus · Consecutive 6 Wins"
+        tone="light"
       >
-        <div className="space-y-3 text-xs text-slate-300">
+        <div className="space-y-3 text-xs text-slate-600">
           <p>
             Minimum bet 20TK in WinGo Game. Win 6 consecutive rounds on the same day to claim ৳250
             bonus.
@@ -374,7 +377,7 @@ export const ActivityPage: React.FC = () => {
                   setBannerSheet(null);
                 }
               }}
-              className="py-2.5 rounded-full border border-[#38BDF8]/60 text-[#60C5FF] font-bold cursor-pointer"
+              className="py-2.5 rounded-full border border-[#061852]/40 text-[#061852] font-bold cursor-pointer hover:bg-slate-50"
             >
               Claim ৳250 Demo
             </button>
@@ -387,8 +390,9 @@ export const ActivityPage: React.FC = () => {
         open={bannerSheet === 'loss-bonus'}
         onClose={() => setBannerSheet(null)}
         title="L7 LOTTERY · 15% Loss Bonus"
+        tone="light"
       >
-        <div className="space-y-3 text-xs text-slate-300">
+        <div className="space-y-3 text-xs text-slate-600">
           <p>
             Get 15% Loss Bonus recovery on qualifying gameplay rounds to keep playing with confidence.
           </p>
@@ -410,7 +414,7 @@ export const ActivityPage: React.FC = () => {
                   setBannerSheet(null);
                 }
               }}
-              className="py-2.5 rounded-full border border-[#38BDF8]/60 text-[#60C5FF] font-bold cursor-pointer"
+              className="py-2.5 rounded-full border border-[#061852]/40 text-[#061852] font-bold cursor-pointer hover:bg-slate-50"
             >
               Claim ৳150 Demo
             </button>
@@ -423,8 +427,9 @@ export const ActivityPage: React.FC = () => {
         open={bannerSheet === 'weekly-bonus'}
         onClose={() => setBannerSheet(null)}
         title="L7 LOTTERY · Weekly Bonus"
+        tone="light"
       >
-        <div className="space-y-3 text-xs text-slate-300">
+        <div className="space-y-3 text-xs text-slate-600">
           <p>
             Weekly Deposit Bonus claimed every Monday: ৳2,000–4,999 → ৳250, ৳5,000–10,999 → ৳750,
             ৳11,000+ → ৳1,500.
@@ -447,7 +452,7 @@ export const ActivityPage: React.FC = () => {
                   setBannerSheet(null);
                 }
               }}
-              className="py-2.5 rounded-full border border-[#38BDF8]/60 text-[#60C5FF] font-bold cursor-pointer"
+              className="py-2.5 rounded-full border border-[#061852]/40 text-[#061852] font-bold cursor-pointer hover:bg-slate-50"
             >
               Claim ৳250 Demo
             </button>

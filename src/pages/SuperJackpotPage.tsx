@@ -12,8 +12,8 @@ export const SuperJackpotPage: React.FC = () => {
   const [starOpen, setStarOpen] = useState(false);
 
   return (
-    <div className="min-h-screen bg-[#060A1F] text-white pb-8">
-      <header className="sticky top-0 z-30 bg-[#0B1238] text-white border-b border-[#1D2C73]">
+    <div className="min-h-screen bg-[#F3F6FB] text-[#0B1F5C] pb-8">
+      <header className="sticky top-0 z-30 coral-gradient text-white border-b-2 border-[#E60012]">
         <div className="max-w-4xl mx-auto h-[50px] px-3 flex items-center justify-between">
           <button
             type="button"
@@ -54,9 +54,9 @@ export const SuperJackpotPage: React.FC = () => {
           <button
             type="button"
             onClick={() => showToast('No claimable Super Jackpot rewards right now.', 'info')}
-            className="w-full py-2.5 rounded-full bg-[#0C1338] border border-[#1D2C73] text-[#9BA8D6] text-[14.5px] font-medium flex items-center justify-center gap-2 cursor-pointer hover:text-white"
+            className="w-full py-2.5 rounded-full bg-white border border-slate-200 text-slate-600 text-[14.5px] font-medium flex items-center justify-center gap-2 cursor-pointer hover:text-[#061852] shadow-sm"
           >
-            <LayoutGrid className="w-4 h-4 text-[#38BDF8]" />
+            <LayoutGrid className="w-4 h-4 text-[#E60012]" />
             <span>Receive in batches</span>
           </button>
 
@@ -65,9 +65,9 @@ export const SuperJackpotPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setRuleOpen(true)}
-              className="rounded-xl bg-[#0C1338] border border-[#1D2C73] py-3 px-4 flex items-center justify-center gap-2.5 shadow-[0_6px_18px_rgba(2,5,20,0.6)] hover:bg-[#131E54] cursor-pointer"
+              className="rounded-xl bg-white border border-slate-200 py-3 px-4 flex items-center justify-center gap-2.5 shadow-sm hover:bg-slate-50 cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-lg bg-[#080D29] border border-[#F59E0B]/45 p-1 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-[#F3F6FB] border border-amber-200 p-1 flex items-center justify-center shrink-0">
                 <img
                   src="/assets/icons/jackpot_rule_icon.png"
                   alt=""
@@ -76,15 +76,15 @@ export const SuperJackpotPage: React.FC = () => {
                   className="w-full h-full object-contain"
                 />
               </div>
-              <span className="text-[14.5px] font-medium text-white">Rule</span>
+              <span className="text-[14.5px] font-medium text-[#061852]">Rule</span>
             </button>
 
             <button
               type="button"
               onClick={() => setStarOpen(true)}
-              className="rounded-xl bg-[#0C1338] border border-[#1D2C73] py-3 px-4 flex items-center justify-center gap-2.5 shadow-[0_6px_18px_rgba(2,5,20,0.6)] hover:bg-[#131E54] cursor-pointer"
+              className="rounded-xl bg-white border border-slate-200 py-3 px-4 flex items-center justify-center gap-2.5 shadow-sm hover:bg-slate-50 cursor-pointer"
             >
-              <div className="w-8 h-8 rounded-lg bg-[#080D29] border border-[#A855F7]/45 p-1 flex items-center justify-center shrink-0">
+              <div className="w-8 h-8 rounded-lg bg-[#F3F6FB] border border-rose-200 p-1 flex items-center justify-center shrink-0">
                 <img
                   src="/assets/icons/jackpot_star_icon.png"
                   alt=""
@@ -93,19 +93,19 @@ export const SuperJackpotPage: React.FC = () => {
                   className="w-full h-full object-contain"
                 />
               </div>
-              <span className="text-[14.5px] font-medium text-white">Winning star</span>
+              <span className="text-[14.5px] font-medium text-[#061852]">Winning star</span>
             </button>
           </div>
 
           {/* Empty State Card */}
-          <div className="rounded-xl bg-[#0C1338] border border-[#1D2C73] px-4 py-10 text-center shadow-[0_6px_18px_rgba(2,5,20,0.6)] space-y-2">
+          <div className="rounded-xl bg-white border border-slate-200 px-4 py-10 text-center shadow-sm space-y-2">
             <img
               src="/assets/icons/empty_scroll_grey.png"
               alt="No jackpot yet"
               draggable={false}
-              className="w-52 mx-auto object-contain opacity-75"
+              className="w-52 mx-auto object-contain opacity-80"
             />
-            <div className="text-[14px] text-[#9BA8D6]">
+            <div className="text-[14px] text-slate-500">
               You don&apos;t have a big jackpot yet, let&apos;s bet
             </div>
           </div>
@@ -123,23 +123,33 @@ export const SuperJackpotPage: React.FC = () => {
         </div>
       </div>
 
-      <ModalSheet open={ruleOpen} onClose={() => setRuleOpen(false)} title="Super Jackpot Rules">
-        <div className="space-y-2 text-xs text-slate-300 leading-relaxed">
+      <ModalSheet
+        open={ruleOpen}
+        onClose={() => setRuleOpen(false)}
+        title="Super Jackpot Rules"
+        tone="light"
+      >
+        <div className="space-y-2 text-xs text-slate-600 leading-relaxed">
           <p>1. Hit a Super Jackpot multiplier in eligible Slots or Lottery rounds to unlock an extra bonus.</p>
           <p>2. Rewards remain claimable for 30 days after triggering.</p>
           <p>3. A minimum deposit is required before claiming bonus rewards.</p>
         </div>
       </ModalSheet>
 
-      <ModalSheet open={starOpen} onClose={() => setStarOpen(false)} title="Winning Star">
-        <div className="space-y-2 text-xs text-slate-300">
-          <div className="rounded-xl bg-[#131E54] p-3 flex items-center justify-between">
-            <span className="font-bold text-white">91****482</span>
-            <span className="font-mono-num font-bold text-[#FBBF24]">৳5,000.00</span>
+      <ModalSheet
+        open={starOpen}
+        onClose={() => setStarOpen(false)}
+        title="Winning Star"
+        tone="light"
+      >
+        <div className="space-y-2 text-xs text-slate-600">
+          <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3 flex items-center justify-between">
+            <span className="font-bold text-[#061852]">91****482</span>
+            <span className="font-mono-num font-bold text-[#D97706]">৳5,000.00</span>
           </div>
-          <div className="rounded-xl bg-[#131E54] p-3 flex items-center justify-between">
-            <span className="font-bold text-white">88****193</span>
-            <span className="font-mono-num font-bold text-[#FBBF24]">৳2,500.00</span>
+          <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3 flex items-center justify-between">
+            <span className="font-bold text-[#061852]">88****193</span>
+            <span className="font-mono-num font-bold text-[#D97706]">৳2,500.00</span>
           </div>
         </div>
       </ModalSheet>

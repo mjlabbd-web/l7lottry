@@ -81,8 +81,8 @@ export const NotificationPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#060A1F] text-white pb-8">
-      <header className="sticky top-0 z-30 bg-[#0B1238] text-white border-b border-[#1D2C73]">
+    <div className="min-h-screen bg-[#F3F6FB] text-[#0B1F5C] pb-8">
+      <header className="sticky top-0 z-30 coral-gradient text-white border-b-2 border-[#E60012]">
         <div className="max-w-4xl mx-auto h-[50px] px-3 flex items-center justify-between">
           <button
             type="button"
@@ -99,7 +99,7 @@ export const NotificationPage: React.FC = () => {
 
       <div className="max-w-4xl mx-auto px-3.5 pt-3 space-y-3">
         {/* Top 2-Tab Bar */}
-        <div className="rounded-xl bg-[#0C1338] border border-[#1D2C73] p-1 grid grid-cols-2 shadow-sm">
+        <div className="rounded-xl bg-white border border-slate-200 p-1 grid grid-cols-2 shadow-sm">
           {(['Notification', 'Information'] as const).map((t) => {
             const active = tab === t;
             return (
@@ -109,8 +109,8 @@ export const NotificationPage: React.FC = () => {
                 onClick={() => setTab(t)}
                 className={`py-2 rounded-lg text-[14.5px] font-medium transition-all cursor-pointer ${
                   active
-                    ? 'coral-gradient text-white font-semibold shadow-sm'
-                    : 'text-[#9BA8D6] hover:text-white'
+                    ? 'l7-cta-gradient text-white font-semibold shadow-sm'
+                    : 'text-slate-600 hover:text-[#061852]'
                 }`}
               >
                 {t}
@@ -121,27 +121,27 @@ export const NotificationPage: React.FC = () => {
 
         {/* Message Cards */}
         {visibleItems.length === 0 ? (
-          <div className="rounded-xl bg-[#0C1338] border border-[#1D2C73] p-10 text-center space-y-2">
+          <div className="rounded-xl bg-white border border-slate-200 p-10 text-center space-y-2 shadow-sm">
             <img
               src="/assets/icons/empty_scroll_grey.png"
               alt="No notifications"
-              className="w-44 mx-auto object-contain opacity-75"
+              className="w-44 mx-auto object-contain opacity-80"
             />
-            <div className="text-xs text-[#9BA8D6]">No messages</div>
+            <div className="text-xs text-slate-500">No messages</div>
           </div>
         ) : (
           <div className="space-y-3">
             {visibleItems.map((item) => (
               <div
                 key={item.id}
-                className="rounded-xl bg-[#0C1338] border border-[#1D2C73] p-4 shadow-[0_6px_18px_rgba(4,9,30,0.45)] space-y-2"
+                className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm space-y-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-6 h-6 rounded-full bg-[#1EA3EC] text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <span className="w-6 h-6 rounded-full bg-[#061852] text-white flex items-center justify-center shrink-0 shadow-sm">
                       <Mail className="w-3.5 h-3.5" />
                     </span>
-                    <div className="text-[15.5px] font-bold text-white truncate">
+                    <div className="text-[15.5px] font-bold text-[#061852] truncate">
                       {item.title}
                     </div>
                   </div>
@@ -149,18 +149,18 @@ export const NotificationPage: React.FC = () => {
                     type="button"
                     onClick={() => handleDelete(item.id)}
                     aria-label="Delete notification"
-                    className="p-1 text-[#38BDF8] hover:bg-white/10 rounded cursor-pointer shrink-0"
+                    className="p-1 text-[#E60012] hover:bg-rose-50 rounded cursor-pointer shrink-0"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
 
-                <div className="text-[12.5px] text-[#8B97C6] font-mono-num">{item.time}</div>
+                <div className="text-[12.5px] text-slate-500 font-mono-num">{item.time}</div>
 
-                <p className="text-[13.5px] text-[#CBD5F5] leading-snug pt-0.5">
+                <p className="text-[13.5px] text-slate-600 leading-snug pt-0.5">
                   {item.body}
                   {item.amount && (
-                    <span className="font-mono-num font-semibold text-[#FFD13B]">
+                    <span className="font-mono-num font-semibold text-[#059669]">
                       {item.amount}
                     </span>
                   )}

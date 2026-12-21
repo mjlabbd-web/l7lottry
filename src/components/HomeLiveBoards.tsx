@@ -170,25 +170,25 @@ export const HomeLiveBoards: React.FC = () => {
 
   return (
     <div className="space-y-4 pt-2">
-      {/* Winning Information Section matching IMG_20261221_145448_729 */}
+      {/* Winning Information Section */}
       <section className="space-y-2.5">
         <div className="flex items-center gap-2 px-0.5">
-          <span className="w-1 h-4 rounded-full bg-[#10B981]" aria-hidden="true" />
-          <h2 className="text-[17px] font-extrabold text-white tracking-tight">
+          <span className="w-1.5 h-4 rounded-full bg-[#E60012]" aria-hidden="true" />
+          <h2 className="text-[17px] font-extrabold text-[#061852] tracking-tight">
             Winning information
           </h2>
         </div>
 
-        <div className="rounded-2xl bg-[#0C1338] border border-[#1D2C73] text-white shadow-lg overflow-hidden divide-y divide-[#1D2C73]/60">
+        <div className="rounded-2xl bg-white border border-slate-200 text-[#0B1F5C] shadow-sm overflow-hidden divide-y divide-slate-100">
           {visibleWins.map((row, idx) => {
             const thumb = GAME_THUMBS[row.game] || GAME_THUMBS.wingo;
             return (
               <div
                 key={`${row.id}-${idx}`}
-                className="px-3.5 py-3 flex items-center justify-between gap-3 hover:bg-[#131E54]/60 transition-colors"
+                className="px-3.5 py-3 flex items-center justify-between gap-3 hover:bg-[#F3F6FB] transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-[46px] h-[46px] rounded-xl overflow-hidden bg-[#080D29] shrink-0 shadow-xs border border-[#1D2C73]">
+                  <div className="w-[46px] h-[46px] rounded-xl overflow-hidden bg-[#F3F6FB] shrink-0 shadow-xs border border-slate-200">
                     <img
                       src={thumb.src}
                       alt={thumb.alt}
@@ -197,20 +197,20 @@ export const HomeLiveBoards: React.FC = () => {
                     />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[12.5px] font-medium text-[#8FA0D4] leading-snug">
+                    <div className="text-[12.5px] font-medium text-slate-500 leading-snug">
                       User
                     </div>
-                    <div className="text-[12.5px] font-medium text-[#8FA0D4] leading-snug mt-0.5">
+                    <div className="text-[12.5px] font-medium text-slate-500 leading-snug mt-0.5">
                       Winning amount
                     </div>
                   </div>
                 </div>
 
                 <div className="text-right shrink-0">
-                  <div className="text-[14px] font-bold text-white leading-snug">
+                  <div className="text-[14px] font-bold text-[#061852] leading-snug">
                     {row.user}
                   </div>
-                  <div className="text-[14.5px] font-extrabold font-mono-num text-[#34D399] leading-snug mt-0.5">
+                  <div className="text-[14.5px] font-extrabold font-mono-num text-[#059669] leading-snug mt-0.5">
                     ৳{fmtAmount(row.amount)}
                   </div>
                 </div>
@@ -220,20 +220,20 @@ export const HomeLiveBoards: React.FC = () => {
         </div>
       </section>
 
-      {/* Today's Earnings Chart / Top Players Podium adjusted to Royal Navy Theme */}
+      {/* Today's Earnings Chart / Top Players Podium */}
       <section className="space-y-3 pt-1">
         <div className="flex items-center gap-2 px-0.5">
-          <span className="w-1 h-4 rounded-full bg-[#FFD13B]" aria-hidden="true" />
-          <h2 className="text-[17px] font-extrabold text-white tracking-tight">
+          <span className="w-1.5 h-4 rounded-full bg-[#061852]" aria-hidden="true" />
+          <h2 className="text-[17px] font-extrabold text-[#061852] tracking-tight">
             Today&apos;s earnings chart
           </h2>
         </div>
 
-        {/* Dark Royal Navy Podium Container matching website theme */}
-        <div className="rounded-2xl bg-[#0C1338] border border-[#1D2C73] pt-12 pb-3 px-2.5 shadow-lg space-y-2.5">
+        {/* Crisp White + Navy + Red Podium Container */}
+        <div className="rounded-2xl bg-white border border-slate-200 pt-12 pb-3 px-2.5 shadow-sm space-y-2.5">
           {/* Top 3 Podium */}
-          <div className="grid grid-cols-3 items-end gap-0 pt-2">
-            {/* NO2 Left */}
+          <div className="grid grid-cols-3 items-end gap-1.5 pt-2">
+            {/* NO2 Left (Deep Royal Navy) */}
             <div className="relative flex flex-col items-center">
               <div className="relative -mb-6 z-10 flex flex-col items-center">
                 <div className="absolute -top-5 -left-2 -rotate-18">
@@ -242,23 +242,23 @@ export const HomeLiveBoards: React.FC = () => {
                 <img
                   src={AVATAR_SRC}
                   alt="Rank 2"
-                  className="w-[62px] h-[62px] rounded-full object-cover border-[3px] border-[#93C5FD] shadow-[0_0_16px_rgba(96,165,250,0.4)] bg-[#080D29]"
+                  className="w-[62px] h-[62px] rounded-full object-cover border-[3px] border-[#0B3FB8] shadow-md bg-white"
                 />
-                <span className="-mt-2.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#DBEAFE] via-[#93C5FD] to-[#60A5FA] text-[#0F172A] text-[10.5px] font-black shadow-xs tracking-wide">
+                <span className="-mt-2.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#0B3FB8] to-[#061852] text-white text-[10.5px] font-black shadow-xs tracking-wide">
                   NO2
                 </span>
               </div>
-              <div className="w-full h-[108px] rounded-tl-xl border-t border-l border-[#3B82F6]/40 bg-gradient-to-b from-[#2E55B8] to-[#13266B] pt-9 pb-3 px-1.5 flex flex-col items-center justify-between text-center shadow-inner">
+              <div className="w-full h-[108px] rounded-t-xl bg-gradient-to-b from-[#0E38A8] to-[#061852] pt-9 pb-3 px-1.5 flex flex-col items-center justify-between text-center shadow-md">
                 <span className="text-[11.5px] font-bold text-white truncate w-full">
                   {second.user}
                 </span>
-                <span className="inline-flex items-center justify-center w-full rounded-full bg-[#060A1F]/45 border border-white/15 px-1.5 py-1 text-[10.5px] font-extrabold font-mono-num text-[#DCE7FF] truncate">
+                <span className="inline-flex items-center justify-center w-full rounded-full bg-white/15 border border-white/20 px-1.5 py-1 text-[10.5px] font-extrabold font-mono-num text-white truncate">
                   ৳{fmtAmount(second.amount)}
                 </span>
               </div>
             </div>
 
-            {/* NO1 Center (Tallest) */}
+            {/* NO1 Center (Signature Crimson Red & Gold) */}
             <div className="relative flex flex-col items-center z-10">
               <div className="relative -mb-6 z-20 flex flex-col items-center">
                 <div className="absolute -top-6 -left-2.5 -rotate-18">
@@ -267,23 +267,23 @@ export const HomeLiveBoards: React.FC = () => {
                 <img
                   src={AVATAR_SRC}
                   alt="Rank 1"
-                  className="w-[70px] h-[70px] rounded-full object-cover border-[3px] border-[#FFD13B] shadow-[0_0_20px_rgba(255,209,59,0.5)] bg-[#080D29]"
+                  className="w-[70px] h-[70px] rounded-full object-cover border-[3px] border-[#FFD13B] shadow-lg bg-white"
                 />
                 <span className="-mt-2.5 px-3 py-0.5 rounded-full bg-gradient-to-r from-[#FEF08A] via-[#FACC15] to-[#F59E0B] text-[#451A03] text-[11px] font-black shadow-sm tracking-wide">
                   NO1
                 </span>
               </div>
-              <div className="w-full h-[132px] rounded-t-xl border-t border-x border-[#FFD13B]/45 bg-gradient-to-b from-[#3B82F6] via-[#1D4ED8] to-[#0E2475] pt-10 pb-3.5 px-1.5 flex flex-col items-center justify-between text-center shadow-[0_0_24px_rgba(37,99,235,0.4)]">
-                <span className="text-[12px] font-extrabold text-[#FFD13B] truncate w-full">
+              <div className="w-full h-[132px] rounded-t-xl bg-gradient-to-b from-[#FF2A3D] via-[#E60012] to-[#9B0B22] pt-10 pb-3.5 px-1.5 flex flex-col items-center justify-between text-center shadow-[0_8px_22px_rgba(230,0,18,0.28)]">
+                <span className="text-[12px] font-extrabold text-[#FFE57F] truncate w-full">
                   {first.user}
                 </span>
-                <span className="inline-flex items-center justify-center w-full rounded-full bg-[#060A1F]/50 border border-[#FFD13B]/35 px-1.5 py-1 text-[10.5px] font-extrabold font-mono-num text-white truncate">
+                <span className="inline-flex items-center justify-center w-full rounded-full bg-black/20 border border-white/25 px-1.5 py-1 text-[10.5px] font-extrabold font-mono-num text-white truncate">
                   ৳{fmtAmount(first.amount)}
                 </span>
               </div>
             </div>
 
-            {/* NO3 Right */}
+            {/* NO3 Right (Warm Bronze Orange) */}
             <div className="relative flex flex-col items-center">
               <div className="relative -mb-6 z-10 flex flex-col items-center">
                 <div className="absolute -top-5 -left-2 -rotate-18">
@@ -292,17 +292,17 @@ export const HomeLiveBoards: React.FC = () => {
                 <img
                   src={AVATAR_SRC}
                   alt="Rank 3"
-                  className="w-[62px] h-[62px] rounded-full object-cover border-[3px] border-[#FB923C] shadow-[0_0_16px_rgba(251,146,60,0.4)] bg-[#080D29]"
+                  className="w-[62px] h-[62px] rounded-full object-cover border-[3px] border-[#FB923C] shadow-md bg-white"
                 />
                 <span className="-mt-2.5 px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#FDE68A] via-[#FDBA74] to-[#F97316] text-[#431407] text-[10.5px] font-black shadow-xs tracking-wide">
                   NO3
                 </span>
               </div>
-              <div className="w-full h-[108px] rounded-tr-xl border-t border-r border-[#F59E0B]/40 bg-gradient-to-b from-[#9A4E16] to-[#3B1E0D] pt-9 pb-3 px-1.5 flex flex-col items-center justify-between text-center shadow-inner">
+              <div className="w-full h-[108px] rounded-t-xl bg-gradient-to-b from-[#F59E0B] to-[#C2410C] pt-9 pb-3 px-1.5 flex flex-col items-center justify-between text-center shadow-md">
                 <span className="text-[11.5px] font-bold text-white truncate w-full">
                   {third.user}
                 </span>
-                <span className="inline-flex items-center justify-center w-full rounded-full bg-[#060A1F]/45 border border-white/15 px-1.5 py-1 text-[10.5px] font-extrabold font-mono-num text-[#FDE68A] truncate">
+                <span className="inline-flex items-center justify-center w-full rounded-full bg-black/15 border border-white/25 px-1.5 py-1 text-[10.5px] font-extrabold font-mono-num text-white truncate">
                   ৳{fmtAmount(third.amount)}
                 </span>
               </div>
@@ -310,29 +310,29 @@ export const HomeLiveBoards: React.FC = () => {
           </div>
 
           {/* Ranks 4 - 7 */}
-          <div className="space-y-2 pt-1">
+          <div className="space-y-2 pt-1.5">
             {rest.map((player, index) => {
               const rank = index + 4;
               return (
                 <div
                   key={`${player.user}-${rank}`}
-                  className="rounded-xl bg-[#080D29] border border-[#1D2C73] px-3.5 py-2.5 flex items-center justify-between gap-3"
+                  className="rounded-xl bg-[#F3F6FB] border border-slate-200 px-3.5 py-2.5 flex items-center justify-between gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-5 text-center text-[16px] font-extrabold text-[#60C5FF] font-mono-num shrink-0">
+                    <span className="w-5 text-center text-[16px] font-extrabold text-[#061852] font-mono-num shrink-0">
                       {rank}
                     </span>
                     <img
                       src={AVATAR_SRC}
                       alt={`Rank ${rank}`}
-                      className="w-10 h-10 rounded-full object-cover shrink-0 border border-[#2E62D6]/60"
+                      className="w-10 h-10 rounded-full object-cover shrink-0 border border-slate-300 bg-white"
                     />
-                    <span className="text-[13.5px] font-semibold text-[#DCE7FF] truncate">
+                    <span className="text-[13.5px] font-bold text-[#0B1F5C] truncate">
                       {player.user}
                     </span>
                   </div>
 
-                  <span className="rounded-full bg-gradient-to-r from-[#10B981] to-[#059669] px-3.5 py-1.5 text-[13px] font-extrabold font-mono-num text-white shadow-sm shrink-0">
+                  <span className="rounded-full bg-[#059669] px-3.5 py-1.5 text-[13px] font-extrabold font-mono-num text-white shadow-xs shrink-0">
                     ৳{fmtAmount(player.amount)}
                   </span>
                 </div>

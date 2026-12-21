@@ -13,8 +13,8 @@ export const LanguagePage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#060A1F] text-slate-100">
-      <header className="sticky top-0 z-30 bg-[#0B1238] text-white border-b border-[#1D2C73]">
+    <div className="min-h-screen bg-[#F3F6FB] text-[#0B1F5C]">
+      <header className="sticky top-0 z-30 coral-gradient text-white border-b-2 border-[#E60012]">
         <div className="max-w-4xl mx-auto h-[50px] px-3 flex items-center justify-between">
           <button
             type="button"
@@ -34,10 +34,10 @@ export const LanguagePage: React.FC = () => {
         <button
           type="button"
           onClick={() => handleSelect('en', 'English')}
-          className={`w-full rounded-xl px-4 py-3.5 flex items-center justify-between transition-all cursor-pointer border ${
+          className={`w-full rounded-xl px-4 py-3.5 flex items-center justify-between transition-all cursor-pointer border shadow-sm ${
             language === 'en'
-              ? 'bg-[#131E54] border-[#38BDF8] shadow-md'
-              : 'bg-[#0C1338] border-[#1D2C73] hover:bg-[#131E54]'
+              ? 'bg-rose-50/70 border-[#E60012]'
+              : 'bg-white border-slate-200 hover:bg-slate-50'
           }`}
         >
           <div className="flex items-center gap-3.5">
@@ -47,15 +47,15 @@ export const LanguagePage: React.FC = () => {
               draggable={false}
               className="w-8 h-8 rounded-full object-cover shrink-0"
             />
-            <span className="text-[16px] font-normal text-white">English</span>
+            <span className="text-[16px] font-medium text-[#061852]">English</span>
           </div>
 
           {language === 'en' ? (
-            <span className="w-6 h-6 rounded-full bg-[#1EA3EC] text-white flex items-center justify-center shadow-xs">
+            <span className="w-6 h-6 rounded-full bg-[#E60012] text-white flex items-center justify-center shadow-xs">
               <Check className="w-3.5 h-3.5 stroke-[3]" />
             </span>
           ) : (
-            <span className="w-6 h-6 rounded-full border border-[#3B4A99] bg-[#080D29]" />
+            <span className="w-6 h-6 rounded-full border border-slate-300 bg-[#F3F6FB]" />
           )}
         </button>
 
@@ -63,10 +63,10 @@ export const LanguagePage: React.FC = () => {
         <button
           type="button"
           onClick={() => handleSelect('bn', 'বাংলা')}
-          className={`w-full rounded-xl px-4 py-3.5 flex items-center justify-between transition-all cursor-pointer border ${
+          className={`w-full rounded-xl px-4 py-3.5 flex items-center justify-between transition-all cursor-pointer border shadow-sm ${
             language === 'bn'
-              ? 'bg-[#131E54] border-[#38BDF8] shadow-md'
-              : 'bg-[#0C1338] border-[#1D2C73] hover:bg-[#131E54]'
+              ? 'bg-rose-50/70 border-[#E60012]'
+              : 'bg-white border-slate-200 hover:bg-slate-50'
           }`}
         >
           <div className="flex items-center gap-3.5">
@@ -76,15 +76,15 @@ export const LanguagePage: React.FC = () => {
               draggable={false}
               className="w-8 h-8 rounded-full object-cover shrink-0"
             />
-            <span className="text-[16px] font-normal text-white">বাংলা</span>
+            <span className="text-[16px] font-medium text-[#061852]">বাংলা</span>
           </div>
 
           {language === 'bn' ? (
-            <span className="w-6 h-6 rounded-full bg-[#1EA3EC] text-white flex items-center justify-center shadow-xs">
+            <span className="w-6 h-6 rounded-full bg-[#E60012] text-white flex items-center justify-center shadow-xs">
               <Check className="w-3.5 h-3.5 stroke-[3]" />
             </span>
           ) : (
-            <span className="w-6 h-6 rounded-full border border-[#3B4A99] bg-[#080D29]" />
+            <span className="w-6 h-6 rounded-full border border-slate-300 bg-[#F3F6FB]" />
           )}
         </button>
       </div>

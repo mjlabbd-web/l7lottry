@@ -81,9 +81,9 @@ export const WithdrawPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#060A1F] text-slate-100 pb-10">
+    <div className="min-h-screen bg-[#F3F6FB] text-[#0B1F5C] pb-10">
       {/* Sticky Top Bar */}
-      <header className="sticky top-0 z-30 bg-[#0B1238] text-white border-b border-[#1D2C73]">
+      <header className="sticky top-0 z-30 coral-gradient text-white border-b-2 border-[#E60012]">
         <div className="max-w-4xl mx-auto h-[52px] px-3 flex items-center justify-between">
           <button
             type="button"
@@ -97,7 +97,7 @@ export const WithdrawPage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('/withdraw-history')}
-            className="min-h-[44px] px-1 text-[13px] font-medium text-[#DCE7FF] hover:text-white cursor-pointer"
+            className="min-h-[44px] px-1 text-[13px] font-medium text-white/90 hover:text-white cursor-pointer"
           >
             Withdrawal history
           </button>
@@ -134,27 +134,27 @@ export const WithdrawPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Bound Bank Card / Setup Prompt Row matching screenshot */}
+        {/* Bound Bank Card / Setup Prompt Row */}
         {bankCards.length === 0 ? (
           <button
             type="button"
             onClick={() => navigate('/bank-card')}
-            className="w-full rounded-2xl bg-[#0C1338] border border-amber-400/50 px-4 py-4 flex items-center justify-between text-left hover:bg-[#131E54] transition-colors cursor-pointer shadow-sm"
+            className="w-full rounded-2xl bg-white border border-amber-300 px-4 py-4 flex items-center justify-between text-left hover:bg-amber-50/40 transition-colors cursor-pointer shadow-sm"
           >
             <div className="flex items-center gap-3">
-              <span className="w-9 h-9 rounded-xl bg-[#2563EB] flex items-center justify-center shrink-0">
-                <Wallet className="w-5 h-5 text-[#FFD13B]" />
+              <span className="w-9 h-9 rounded-xl bg-[#061852] flex items-center justify-center shrink-0">
+                <Wallet className="w-5 h-5 text-[#FBBF24]" />
               </span>
               <div className="space-y-0.5">
-                <div className="text-[14.5px] font-extrabold text-amber-300">
+                <div className="text-[14.5px] font-extrabold text-amber-700">
                   ব্যাংক কার্ড সেটআপ করুন
                 </div>
-                <div className="text-[11.5px] text-[#9BA8D6]">
+                <div className="text-[11.5px] text-slate-500">
                   উত্তোলন দিতে bKash বা Nagad নাম্বার যুক্ত করুন (সর্বোচ্চ ২টি)
                 </div>
               </div>
             </div>
-            <ChevronRight className="w-5 h-5 text-amber-300 shrink-0" />
+            <ChevronRight className="w-5 h-5 text-amber-600 shrink-0" />
           </button>
         ) : (
           <div className="space-y-2">
@@ -165,34 +165,34 @@ export const WithdrawPage: React.FC = () => {
                   key={card.provider}
                   type="button"
                   onClick={() => setSelectedProvider(card.provider)}
-                  className={`w-full rounded-2xl bg-[#0C1338] border px-4 py-3.5 flex items-center justify-between text-left transition-colors cursor-pointer shadow-sm ${
+                  className={`w-full rounded-2xl bg-white border px-4 py-3.5 flex items-center justify-between text-left transition-colors cursor-pointer shadow-sm ${
                     isSelected
-                      ? 'border-[#F5C518] ring-1 ring-[#F5C518]/40'
-                      : 'border-[#1D2C73] hover:bg-[#131E54]'
+                      ? 'border-[#E60012] ring-1 ring-[#E60012]/30'
+                      : 'border-slate-200 hover:bg-slate-50'
                   }`}
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-md bg-[#2563EB] flex items-center justify-center">
+                      <span className="w-6 h-6 rounded-md bg-[#061852] flex items-center justify-center">
                         <Wallet className="w-3.5 h-3.5 text-white" />
                       </span>
-                      <span className="text-[14px] font-extrabold text-white tracking-wide">
+                      <span className="text-[14px] font-extrabold text-[#061852] tracking-wide">
                         {card.provider}
                       </span>
-                      <span className="text-[11px] font-semibold text-[#9BA8D6]">
+                      <span className="text-[11px] font-semibold text-slate-500">
                         · {card.holderName}
                       </span>
                     </div>
-                    <div className="text-[13.5px] font-mono-num text-[#9BA8D6]">
+                    <div className="text-[13.5px] font-mono-num text-slate-500">
                       {card.maskedNumber}
                     </div>
                   </div>
                   {isSelected ? (
-                    <span className="w-6 h-6 rounded-full bg-[#F5C518] flex items-center justify-center shrink-0">
+                    <span className="w-6 h-6 rounded-full bg-[#E60012] flex items-center justify-center shrink-0">
                       <Check className="w-3.5 h-3.5 text-white stroke-[3.5]" />
                     </span>
                   ) : (
-                    <ChevronRight className="w-4 h-4 text-[#8B98C7] shrink-0" />
+                    <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
                   )}
                 </button>
               );
@@ -202,9 +202,9 @@ export const WithdrawPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/bank-card')}
-                className="w-full rounded-xl bg-[#080D29] border border-dashed border-[#3454C4] px-3.5 py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold text-[#60C5FF] hover:bg-[#131E54] cursor-pointer"
+                className="w-full rounded-xl bg-white border border-dashed border-[#061852]/40 px-3.5 py-2.5 flex items-center justify-center gap-1.5 text-xs font-bold text-[#061852] hover:bg-slate-50 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3.5 h-3.5 text-[#E60012]" />
                 <span>২য় ব্যাংক কার্ড যুক্ত করুন ({bankCards.length}/2)</span>
               </button>
             )}
@@ -212,12 +212,12 @@ export const WithdrawPage: React.FC = () => {
         )}
 
         {/* Withdrawal Amount Card */}
-        <div className="rounded-2xl bg-[#0C1338] border border-[#1D2C73] p-4 shadow-md space-y-4">
+        <div className="rounded-2xl bg-white border border-slate-200 p-4 shadow-sm space-y-4">
           <div className="flex items-center gap-2">
-            <span className="w-6 h-6 rounded-md bg-[#F59E0B]/20 border border-[#F59E0B]/40 flex items-center justify-center">
-              <Wallet className="w-3.5 h-3.5 text-[#FFD13B]" />
+            <span className="w-6 h-6 rounded-md bg-rose-50 border border-rose-200 flex items-center justify-center">
+              <Wallet className="w-3.5 h-3.5 text-[#E60012]" />
             </span>
-            <h2 className="text-[15px] font-bold text-white">Withdrawal Amount</h2>
+            <h2 className="text-[15px] font-bold text-[#061852]">Withdrawal Amount</h2>
           </div>
 
           {/* 4x2 Presets */}
@@ -231,8 +231,8 @@ export const WithdrawPage: React.FC = () => {
                   onClick={() => setAmountInput(String(amt))}
                   className={`min-h-[38px] rounded-lg text-[13px] font-bold font-mono-num border transition-colors cursor-pointer ${
                     active
-                      ? 'border-[#FFD13B] bg-[#131E54] text-[#FFD13B]'
-                      : 'border-[#1D2C73] bg-[#080D29] text-[#F2C94C] hover:bg-[#131E54]'
+                      ? 'l7-cta-gradient text-white border-[#E60012] shadow-sm'
+                      : 'border-slate-200 bg-[#F3F6FB] text-[#061852] hover:border-[#061852]/40'
                   }`}
                 >
                   {amt >= 1000 ? `${amt / 1000}K` : amt}
@@ -242,37 +242,37 @@ export const WithdrawPage: React.FC = () => {
           </div>
 
           {/* Rounded Pill Amount Input */}
-          <div className="rounded-full bg-[#080D29] border border-[#1D2C73] px-4 py-2.5 flex items-center gap-2.5">
-            <span className="text-[18px] font-extrabold text-[#F2C94C]">৳</span>
+          <div className="rounded-full bg-[#F3F6FB] border border-slate-200 px-4 py-2.5 flex items-center gap-2.5 focus-within:border-[#061852]">
+            <span className="text-[18px] font-extrabold text-[#E60012]">৳</span>
             <input
               type="number"
               min="0"
               placeholder="0"
               value={amountInput}
               onChange={(e) => setAmountInput(e.target.value)}
-              className="w-full bg-transparent text-[15px] font-bold font-mono-num text-[#F2C94C] placeholder:text-[#F2C94C]/65 focus:outline-none"
+              className="w-full bg-transparent text-[15px] font-bold font-mono-num text-[#061852] placeholder:text-slate-400 focus:outline-none"
             />
           </div>
 
           {/* Balance + All Button + Received Row */}
           <div className="space-y-2.5 text-[12.5px]">
             <div className="flex items-center justify-between">
-              <span className="text-[#F2C94C] font-medium">
+              <span className="text-slate-600 font-medium">
                 Withdrawable balance{' '}
-                <span className="font-mono-num font-bold">৳{balance.toFixed(2)}</span>
+                <span className="font-mono-num font-bold text-[#061852]">৳{balance.toFixed(2)}</span>
               </span>
               <button
                 type="button"
                 onClick={handleFillAll}
-                className="min-w-[68px] py-1 px-3 rounded-md border border-[#F2C94C]/70 text-[#F2C94C] text-[12px] font-semibold hover:bg-[#F2C94C]/10 cursor-pointer"
+                className="min-w-[68px] py-1 px-3 rounded-md border border-[#E60012] text-[#E60012] text-[12px] font-semibold hover:bg-rose-50 cursor-pointer"
               >
                 All
               </button>
             </div>
 
             <div className="flex items-center justify-between">
-              <span className="text-[#9BA8D6]">Withdrawal amount received</span>
-              <span className="font-mono-num font-bold text-[#F2C94C]">
+              <span className="text-slate-500">Withdrawal amount received</span>
+              <span className="font-mono-num font-bold text-[#059669]">
                 ৳{parsedAmount.toFixed(2)}
               </span>
             </div>
@@ -280,25 +280,25 @@ export const WithdrawPage: React.FC = () => {
             <div
               className={`rounded-xl border p-3 space-y-2 mt-1 ${
                 remainingTurnover > 0
-                  ? 'bg-amber-950/35 border-amber-400/50'
-                  : 'bg-[#080D29] border-[#1D2C73]'
+                  ? 'bg-amber-50 border-amber-300'
+                  : 'bg-emerald-50 border-emerald-200'
               }`}
             >
               <div className="flex items-center justify-between gap-2 text-[12px] font-bold">
-                <span className={remainingTurnover > 0 ? 'text-amber-300' : 'text-emerald-400'}>
+                <span className={remainingTurnover > 0 ? 'text-amber-800' : 'text-emerald-700'}>
                   You need To turnover 2x
                 </span>
                 <span
                   className={
                     remainingTurnover > 0
-                      ? 'text-amber-300 font-mono-num'
-                      : 'text-emerald-400 font-mono-num'
+                      ? 'text-amber-800 font-mono-num'
+                      : 'text-emerald-700 font-mono-num'
                   }
                 >
                   {remainingTurnover > 0 ? `Remaining: ৳${remainingTurnover.toFixed(2)}` : 'Completed'}
                 </span>
               </div>
-              <div className="relative w-full h-2.5 rounded-full bg-[#131E54] overflow-hidden">
+              <div className="relative w-full h-2.5 rounded-full bg-slate-200 overflow-hidden">
                 <svg
                   className="w-full h-full block"
                   viewBox="0 0 100 10"
@@ -311,16 +311,16 @@ export const WithdrawPage: React.FC = () => {
                     width={turnoverPct}
                     height="10"
                     rx="5"
-                    fill={remainingTurnover > 0 ? '#FBBF24' : '#34D399'}
+                    fill={remainingTurnover > 0 ? '#D97706' : '#059669'}
                   />
                 </svg>
               </div>
-              <div className="flex items-center justify-between text-[11px] text-[#B8C5EE] font-mono-num">
+              <div className="flex items-center justify-between text-[11px] text-slate-600 font-mono-num">
                 <span>Completed: ৳{completedTurnover.toFixed(2)}</span>
                 <span>Target: ৳{requiredTurnover.toFixed(2)}</span>
               </div>
               {remainingTurnover > 0 && (
-                <p className="text-[11px] text-amber-200/90 leading-snug">
+                <p className="text-[11px] text-amber-800 leading-snug">
                   ডিপোজিট এর ২× (2x) এবং গিফট কোড এর ১৫× (15x) টার্নওভার সম্পূর্ণ হলেই উত্তোলন করতে পারবেন। বাকি আছে ৳{remainingTurnover.toFixed(2)}।
                 </p>
               )}
@@ -334,12 +334,12 @@ export const WithdrawPage: React.FC = () => {
             disabled={remainingTurnover > 0}
             className={`w-full min-h-[46px] rounded-full text-[15px] font-semibold transition-all cursor-pointer disabled:cursor-not-allowed ${
               remainingTurnover > 0
-                ? 'bg-[#1D254F] text-amber-300/90 border border-amber-500/40'
+                ? 'bg-amber-100 text-amber-800 border border-amber-300'
                 : !activeCard
-                  ? 'bg-[#1D254F] text-amber-300 border border-amber-400/50'
+                  ? 'bg-amber-100 text-amber-800 border border-amber-300'
                   : parsedAmount > 0
                     ? 'l7-cta-gradient text-white shadow-md active:scale-[0.99]'
-                    : 'bg-[#1D254F] text-[#8E9BC7] border border-[#2C3B80]'
+                    : 'bg-slate-200 text-slate-500 border border-slate-300'
             }`}
           >
             {remainingTurnover > 0

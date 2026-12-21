@@ -181,7 +181,7 @@ export const TrxWinGoPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#060A1F] text-white pb-8 max-w-md mx-auto shadow-xl">
+    <div className="min-h-screen bg-[#F3F6FB] text-[#0B1F5C] pb-8 max-w-md mx-auto shadow-xl">
       <LotteryGameHeader
         title="TrxWinGo"
         soundOn={soundOn}
@@ -190,7 +190,7 @@ export const TrxWinGoPage: React.FC = () => {
 
       <div className="px-3 -mt-8 space-y-3">
         {/* Mode Strip */}
-        <div className="rounded-2xl bg-[#0C1338] p-1.5 grid grid-cols-4 gap-1 shadow-md border border-[#1D2C73]">
+        <div className="rounded-2xl bg-white p-1.5 grid grid-cols-4 gap-1 shadow-sm border border-slate-200">
           {LOTTERY_INTERVALS.map((item) => {
             const active = mode === item.key;
             return (
@@ -200,13 +200,13 @@ export const TrxWinGoPage: React.FC = () => {
                 onClick={() => setMode(item.key)}
                 className={`rounded-xl py-2.5 flex flex-col items-center justify-center transition-all cursor-pointer ${
                   active
-                    ? 'coral-gradient text-white shadow-sm'
-                    : 'text-[#9BA8D6] hover:bg-white/5'
+                    ? 'l7-cta-gradient text-white shadow-sm'
+                    : 'text-slate-500 hover:bg-slate-50'
                 }`}
               >
                 <div
                   className={`w-8 h-8 rounded-full flex items-center justify-center mb-1 ${
-                    active ? 'bg-white/20 text-white' : 'bg-[#080D29] text-[#7988BA]'
+                    active ? 'bg-white/20 text-white' : 'bg-[#F3F6FB] text-slate-400'
                   }`}
                 >
                   <Clock className="w-4.5 h-4.5" />
@@ -218,8 +218,8 @@ export const TrxWinGoPage: React.FC = () => {
           })}
         </div>
 
-        {/* Royal Blue Ticket Draw Card */}
-        <div className="relative rounded-2xl coral-banner-gradient border border-[#2E62D6]/60 p-3.5 text-white shadow-md overflow-hidden">
+        {/* Navy & Red Ticket Draw Card */}
+        <div className="relative rounded-2xl coral-banner-gradient border-b-2 border-[#E60012] p-3.5 text-white shadow-md overflow-hidden">
           <div className="flex items-center justify-between gap-1.5">
             <div className="flex items-center gap-1.5">
               <span className="rounded-md border border-white/60 px-2 py-0.5 text-[11px] font-bold">
@@ -228,7 +228,7 @@ export const TrxWinGoPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setHowToOpen(true)}
-                className="inline-flex items-center gap-1 rounded-full bg-[#080D29] border border-[#38BDF8]/50 text-[#38BDF8] px-2.5 py-0.5 text-[11px] font-bold cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-full bg-white/15 border border-white/35 text-white px-2.5 py-0.5 text-[11px] font-bold cursor-pointer hover:bg-white/25"
               >
                 <HelpCircle className="w-3 h-3" />
                 <span>How to play</span>
@@ -237,7 +237,7 @@ export const TrxWinGoPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setChainOpen(true)}
-              className="inline-flex items-center gap-1 rounded-full bg-[#080D29] border border-[#38BDF8]/50 text-[#FFD13B] px-2.5 py-0.5 text-[11px] font-bold cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-full bg-[#E60012] border border-white/25 text-white px-2.5 py-0.5 text-[11px] font-bold cursor-pointer hover:bg-[#FF1A2D]"
             >
               <Search className="w-3 h-3" />
               <span>Public Chain Query</span>
@@ -251,17 +251,17 @@ export const TrxWinGoPage: React.FC = () => {
             <div className="flex items-center gap-1.5 shrink-0">
               <span className="text-[11px] font-bold">Draw time</span>
               <div className="flex items-center gap-0.5 font-mono-num">
-                <span className="w-5.5 h-6.5 rounded bg-[#080D29] border border-white/30 text-[#38BDF8] font-black text-sm flex items-center justify-center">
+                <span className="w-5.5 h-6.5 rounded bg-white text-[#061852] font-black text-sm flex items-center justify-center">
                   {mins[0]}
                 </span>
-                <span className="w-5.5 h-6.5 rounded bg-[#080D29] border border-white/30 text-[#38BDF8] font-black text-sm flex items-center justify-center">
+                <span className="w-5.5 h-6.5 rounded bg-white text-[#061852] font-black text-sm flex items-center justify-center">
                   {mins[1]}
                 </span>
                 <span className="font-black text-sm">:</span>
-                <span className="w-5.5 h-6.5 rounded bg-[#080D29] border border-white/30 text-white font-black text-sm flex items-center justify-center">
+                <span className="w-5.5 h-6.5 rounded bg-white text-[#E60012] font-black text-sm flex items-center justify-center">
                   {secs[0]}
                 </span>
-                <span className="w-5.5 h-6.5 rounded bg-[#080D29] border border-white/30 text-white font-black text-sm flex items-center justify-center">
+                <span className="w-5.5 h-6.5 rounded bg-white text-[#E60012] font-black text-sm flex items-center justify-center">
                   {secs[1]}
                 </span>
               </div>
@@ -289,19 +289,19 @@ export const TrxWinGoPage: React.FC = () => {
             className="pointer-events-none absolute inset-x-0 -bottom-2 flex justify-around"
           >
             {Array.from({ length: 12 }).map((_, i) => (
-              <span key={i} className="w-3.5 h-3.5 rounded-full bg-[#060A1F]" />
+              <span key={i} className="w-3.5 h-3.5 rounded-full bg-[#F3F6FB]" />
             ))}
           </div>
         </div>
 
         {/* Betting Controls Card */}
-        <div className="relative rounded-2xl bg-[#0C1338] p-3.5 shadow-md border border-[#1D2C73] space-y-3 overflow-hidden">
+        <div className="relative rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 space-y-3 overflow-hidden">
           {isLocked && (
-            <div className="absolute inset-0 z-20 bg-black/65 backdrop-blur-[1.5px] flex items-center justify-center gap-4">
-              <span className="w-24 h-30 rounded-2xl bg-[#080D29] border border-[#38BDF8]/60 text-[#38BDF8] font-mono-num text-7xl font-black flex items-center justify-center shadow-xl">
+            <div className="absolute inset-0 z-20 bg-[#061852]/70 backdrop-blur-[1.5px] flex items-center justify-center gap-4">
+              <span className="w-24 h-30 rounded-2xl bg-white border-2 border-[#E60012] text-[#E60012] font-mono-num text-7xl font-black flex items-center justify-center shadow-xl">
                 0
               </span>
-              <span className="w-24 h-30 rounded-2xl bg-[#080D29] border border-[#38BDF8]/60 text-white font-mono-num text-7xl font-black flex items-center justify-center shadow-xl">
+              <span className="w-24 h-30 rounded-2xl bg-white border-2 border-[#E60012] text-[#061852] font-mono-num text-7xl font-black flex items-center justify-center shadow-xl">
                 {remaining}
               </span>
             </div>
@@ -333,7 +333,7 @@ export const TrxWinGoPage: React.FC = () => {
           </div>
 
           {/* 0–9 Glossy Chip Balls */}
-          <div className="rounded-xl bg-[#080D29] border border-[#1D2C73] p-3 grid grid-cols-5 gap-y-3 gap-x-2 justify-items-center">
+          <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3 grid grid-cols-5 gap-y-3 gap-x-2 justify-items-center">
             {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
               <ChipBall
                 key={num}
@@ -351,7 +351,7 @@ export const TrxWinGoPage: React.FC = () => {
             <button
               type="button"
               onClick={handleRandom}
-              className="px-3 py-1.5 rounded-lg border border-[#38BDF8] text-[#38BDF8] text-xs font-bold shrink-0 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg border border-[#E60012] text-[#E60012] text-xs font-bold shrink-0 hover:bg-rose-50 cursor-pointer"
             >
               Random
             </button>
@@ -361,7 +361,9 @@ export const TrxWinGoPage: React.FC = () => {
                 type="button"
                 onClick={() => setQuickMult(m)}
                 className={`px-2.5 py-1.5 rounded-lg text-xs font-bold shrink-0 cursor-pointer ${
-                  quickMult === m ? 'bg-[#16B964] text-white' : 'bg-[#080D29] text-slate-300'
+                  quickMult === m
+                    ? 'bg-[#16B964] text-white'
+                    : 'bg-[#F3F6FB] text-[#061852] border border-slate-200'
                 }`}
               >
                 x{m}
@@ -405,8 +407,8 @@ export const TrxWinGoPage: React.FC = () => {
                 onClick={() => setHistoryTab(t.id)}
                 className={`py-2.5 rounded-xl text-xs font-bold shadow-sm cursor-pointer ${
                   active
-                    ? 'coral-gradient text-white'
-                    : 'bg-[#0C1338] text-slate-300 border border-[#1D2C73]'
+                    ? 'l7-cta-gradient text-white'
+                    : 'bg-white text-slate-600 border border-slate-200'
                 }`}
               >
                 {t.label}
@@ -416,7 +418,7 @@ export const TrxWinGoPage: React.FC = () => {
         </div>
 
         {/* History Table */}
-        <div className="rounded-2xl bg-[#0C1338] overflow-hidden shadow-md border border-[#1D2C73]">
+        <div className="rounded-2xl bg-white overflow-hidden shadow-sm border border-slate-200">
           {historyTab === 'history' && (
             <>
               <div className="grid grid-cols-[1.3fr_0.9fr_0.8fr_0.9fr_0.7fr] coral-gradient text-white text-[11px] font-bold py-2.5 px-2 text-center items-center">
@@ -426,18 +428,18 @@ export const TrxWinGoPage: React.FC = () => {
                 <span>Hash value</span>
                 <span>Result</span>
               </div>
-              <div className="divide-y divide-white/10">
+              <div className="divide-y divide-slate-100">
                 {currentHistory.slice(0, 15).map((row) => (
                   <div
                     key={row.period}
                     className="grid grid-cols-[1.3fr_0.9fr_0.8fr_0.9fr_0.7fr] items-center py-2.5 px-2 text-[10.5px] text-center"
                   >
-                    <span className="font-mono-num font-semibold text-slate-200 truncate">
+                    <span className="font-mono-num font-semibold text-[#061852] truncate">
                       {row.period.slice(0, 4)}**{row.period.slice(-5)}
                     </span>
-                    <span className="font-mono-num text-[#9BA8D6]">{row.blockHeight}</span>
-                    <span className="font-mono-num text-[#9BA8D6]">{row.blockTime}</span>
-                    <span className="font-mono-num text-[#38BDF8] truncate">{row.hash}</span>
+                    <span className="font-mono-num text-slate-500">{row.blockHeight}</span>
+                    <span className="font-mono-num text-slate-500">{row.blockTime}</span>
+                    <span className="font-mono-num text-[#E60012] font-semibold truncate">{row.hash}</span>
                     <div className="flex items-center justify-center gap-1">
                       <span
                         className={`w-5 h-5 rounded-full text-white text-[10.5px] font-black flex items-center justify-center ${
@@ -461,7 +463,7 @@ export const TrxWinGoPage: React.FC = () => {
 
           {historyTab === 'chart' && (
             <div className="p-3 space-y-2 text-xs">
-              <div className="font-bold text-white">Recent TrxWinGo Numbers</div>
+              <div className="font-bold text-[#061852]">Recent TrxWinGo Numbers</div>
               <div className="flex flex-wrap gap-1.5">
                 {currentHistory.slice(0, 20).map((row) => (
                   <ChipBall
@@ -476,28 +478,28 @@ export const TrxWinGoPage: React.FC = () => {
           )}
 
           {historyTab === 'myhistory' && (
-            <div className="divide-y divide-white/10">
+            <div className="divide-y divide-slate-100">
               {myTrxBets.length === 0 ? (
-                <div className="py-8 text-center text-xs text-[#9BA8D6] font-semibold">
+                <div className="py-8 text-center text-xs text-slate-500 font-semibold">
                   No TrxWinGo bets yet.
                 </div>
               ) : (
                 myTrxBets.slice(0, 20).map((b) => (
                   <div key={b.id} className="px-3 py-2.5 flex items-center justify-between text-xs">
                     <div>
-                      <div className="font-bold text-white">
+                      <div className="font-bold text-[#061852]">
                         {b.selection.replace('TRX:', '')}
                       </div>
-                      <div className="font-mono-num text-[10px] text-[#9BA8D6]">{b.period}</div>
+                      <div className="font-mono-num text-[10px] text-slate-500">{b.period}</div>
                     </div>
                     <div className="text-right">
                       <div
                         className={`font-extrabold ${
                           b.status === 'Won'
-                            ? 'text-emerald-400'
+                            ? 'text-[#059669]'
                             : b.status === 'Lost'
-                            ? 'text-rose-400'
-                            : 'text-amber-300'
+                            ? 'text-[#E60012]'
+                            : 'text-[#D97706]'
                         }`}
                       >
                         {b.status === 'Won'
@@ -506,7 +508,7 @@ export const TrxWinGoPage: React.FC = () => {
                           ? `-${formatUsdFromBdt(b.amount)}`
                           : 'Pending'}
                       </div>
-                      <div className="text-[10px] text-[#9BA8D6]">
+                      <div className="text-[10px] text-slate-500">
                         {formatUsdFromBdt(b.amount)}
                       </div>
                     </div>
@@ -530,6 +532,7 @@ export const TrxWinGoPage: React.FC = () => {
         open={resultModal.open}
         onClose={() => setResultModal((p) => ({ ...p, open: false }))}
         title={resultModal.won ? 'Congratulations!' : 'Result Settled'}
+        tone="light"
       >
         {resultModal.result && (
           <div className="text-center space-y-3">
@@ -540,47 +543,62 @@ export const TrxWinGoPage: React.FC = () => {
                 size="lg"
               />
             </div>
-            <div className="text-xs text-slate-300">
-              Result: <b className="text-white">#{resultModal.result.number}</b> ({resultModal.result.size}) ·{' '}
+            <div className="text-xs text-slate-600">
+              Result: <b className="text-[#061852]">#{resultModal.result.number}</b> ({resultModal.result.size}) ·{' '}
               <span className="font-mono-num">{resultModal.result.hash}</span>
             </div>
             {resultModal.won ? (
-              <div className="rounded-xl bg-emerald-500/20 border border-emerald-400/40 p-3">
-                <div className="text-xl font-black text-emerald-300 font-mono-num">
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3">
+                <div className="text-xl font-black text-[#059669] font-mono-num">
                   +{formatUsdFromBdt(resultModal.payout)}
                 </div>
-                <div className="text-[11px] text-emerald-200/80 mt-0.5">
+                <div className="text-[11px] text-emerald-700 mt-0.5">
                   ৳{resultModal.payout.toFixed(2)} credited (2% fee -৳{resultModal.fee.toFixed(2)})
                 </div>
               </div>
             ) : (
-              <div className="text-sm font-bold text-slate-300">Better luck next draw!</div>
+              <div className="text-sm font-bold text-slate-600">Better luck next draw!</div>
             )}
           </div>
         )}
       </ModalSheet>
 
-      <ModalSheet open={chainOpen} onClose={() => setChainOpen(false)} title="Public Chain Query">
-        <div className="space-y-2 text-xs text-slate-300">
-          <div className="rounded-xl bg-[#0C1338] border border-white/10 p-3 font-mono-num space-y-1">
-            <div>Latest Block: <b className="text-white">{currentHistory[0]?.blockHeight}</b></div>
-            <div>Block Time: <b className="text-white">{currentHistory[0]?.blockTime}</b></div>
-            <div>Hash Suffix: <b className="text-[#F5C52C]">{currentHistory[0]?.hash}</b></div>
-            <div>Draw Digit: <b className="text-emerald-400">{currentHistory[0]?.number}</b></div>
+      <ModalSheet
+        open={chainOpen}
+        onClose={() => setChainOpen(false)}
+        title="Public Chain Query"
+        tone="light"
+      >
+        <div className="space-y-2 text-xs text-slate-600">
+          <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3 font-mono-num space-y-1">
+            <div>Latest Block: <b className="text-[#061852]">{currentHistory[0]?.blockHeight}</b></div>
+            <div>Block Time: <b className="text-[#061852]">{currentHistory[0]?.blockTime}</b></div>
+            <div>Hash Suffix: <b className="text-[#E60012]">{currentHistory[0]?.hash}</b></div>
+            <div>Draw Digit: <b className="text-[#059669]">{currentHistory[0]?.number}</b></div>
           </div>
         </div>
       </ModalSheet>
 
-      <ModalSheet open={howToOpen} onClose={() => setHowToOpen(false)} title="How to Play TrxWinGo">
-        <div className="space-y-2 text-xs text-slate-300 leading-relaxed">
+      <ModalSheet
+        open={howToOpen}
+        onClose={() => setHowToOpen(false)}
+        title="How to Play TrxWinGo"
+        tone="light"
+      >
+        <div className="space-y-2 text-xs text-slate-600 leading-relaxed">
           <p>1. Each draw matches the last numeric digit of the Tron block hash.</p>
           <p>2. Bet on Green/Red/Violet, Big/Small, or exact number (0–9).</p>
           <p>3. Balance at top shows USD ($) equivalent. Win payouts deduct a 2% charge (0% on loss).</p>
         </div>
       </ModalSheet>
 
-      <ModalSheet open={depositOpen} onClose={() => setDepositOpen(false)} title="Deposit Required">
-        <div className="space-y-3 text-xs text-slate-300">
+      <ModalSheet
+        open={depositOpen}
+        onClose={() => setDepositOpen(false)}
+        title="Deposit Required"
+        tone="light"
+      >
+        <div className="space-y-3 text-xs text-slate-600">
           <p>Please make a deposit first before placing any TrxWinGo bet.</p>
           <button
             type="button"
@@ -588,7 +606,7 @@ export const TrxWinGoPage: React.FC = () => {
               setDepositOpen(false);
               navigate('/deposit');
             }}
-            className="w-full py-2.5 rounded-full bg-[#F5C52C] text-slate-950 font-extrabold cursor-pointer"
+            className="w-full py-2.5 rounded-full l7-cta-gradient text-white font-extrabold cursor-pointer"
           >
             Go to Deposit
           </button>

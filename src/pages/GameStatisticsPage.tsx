@@ -54,8 +54,8 @@ export const GameStatisticsPage: React.FC = () => {
   const overallTotalBet = categories.reduce((acc, c) => acc + c.totalBet, 0);
 
   return (
-    <div className="min-h-screen bg-[#060A1F] text-slate-100 pb-8">
-      <header className="sticky top-0 z-30 bg-[#0B1238] text-white border-b border-[#1D2C73]">
+    <div className="min-h-screen bg-[#F3F6FB] text-[#0B1F5C] pb-8">
+      <header className="sticky top-0 z-30 coral-gradient text-white border-b-2 border-[#E60012]">
         <div className="max-w-4xl mx-auto h-[50px] px-3 flex items-center justify-between">
           <button
             type="button"
@@ -82,8 +82,8 @@ export const GameStatisticsPage: React.FC = () => {
                 onClick={() => setRange(tab)}
                 className={`py-2 rounded-full text-[12.5px] font-medium transition-all cursor-pointer border ${
                   active
-                    ? 'coral-gradient text-white font-semibold border-[#38BDF8]/50 shadow-sm'
-                    : 'bg-[#0C1338] text-[#DCE7FF] border-[#1D2C73] hover:bg-[#131E54]'
+                    ? 'l7-cta-gradient text-white font-semibold border-[#E60012] shadow-sm'
+                    : 'bg-white text-[#061852] border-slate-200 hover:bg-slate-50'
                 }`}
               >
                 {tab}
@@ -93,15 +93,15 @@ export const GameStatisticsPage: React.FC = () => {
         </div>
 
         {/* Total Bet Summary Card */}
-        <div className="rounded-xl bg-[#0C1338] border border-[#1D2C73] py-6 px-4 text-center shadow-md">
-          <div className="text-[22px] font-bold text-[#FFD13B] font-mono-num">
+        <div className="rounded-xl bg-white border border-slate-200 py-6 px-4 text-center shadow-sm">
+          <div className="text-[22px] font-bold text-[#E60012] font-mono-num">
             ৳{overallTotalBet.toFixed(2)}
           </div>
-          <div className="text-[14px] text-[#9BA8D6] mt-1">Total bet</div>
+          <div className="text-[14px] text-slate-500 mt-1">Total bet</div>
         </div>
 
         {/* Category Breakdown Card */}
-        <div className="rounded-xl bg-[#0C1338] border border-[#1D2C73] p-4 shadow-md space-y-5">
+        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm space-y-5">
           {categories.map((cat) => (
             <div key={cat.id} className="space-y-3">
               <div className="flex items-center gap-2.5">
@@ -111,39 +111,39 @@ export const GameStatisticsPage: React.FC = () => {
                   draggable={false}
                   className="w-7 h-7 rounded-full object-contain shrink-0"
                 />
-                <span className="text-[16px] font-bold text-white">{cat.title}</span>
+                <span className="text-[16px] font-bold text-[#061852]">{cat.title}</span>
               </div>
 
               <div className="relative pl-6 space-y-2.5 text-[14px]">
                 <span
-                  className="pointer-events-none absolute left-[7px] top-2.5 bottom-2.5 border-l border-dashed border-[#38BDF8]/40"
+                  className="pointer-events-none absolute left-[7px] top-2.5 bottom-2.5 border-l border-dashed border-slate-300"
                   aria-hidden="true"
                 />
 
                 <div className="relative flex items-center justify-between">
-                  <span className="absolute -left-6 w-3.5 h-3.5 rounded-full border border-[#38BDF8] bg-[#0C1338] flex items-center justify-center">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
+                  <span className="absolute -left-6 w-3.5 h-3.5 rounded-full border border-[#061852] bg-white flex items-center justify-center">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#061852]" />
                   </span>
-                  <span className="text-[#9BA8D6]">Total bet</span>
-                  <span className="font-mono-num text-white">
+                  <span className="text-slate-500">Total bet</span>
+                  <span className="font-mono-num font-semibold text-[#061852]">
                     ৳{cat.totalBet.toFixed(2)}
                   </span>
                 </div>
 
                 <div className="relative flex items-center justify-between">
-                  <span className="absolute -left-6 w-3.5 h-3.5 rounded-full border border-[#38BDF8] bg-[#0C1338] flex items-center justify-center">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
+                  <span className="absolute -left-6 w-3.5 h-3.5 rounded-full border border-[#061852] bg-white flex items-center justify-center">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#061852]" />
                   </span>
-                  <span className="text-[#9BA8D6]">Number of bets</span>
-                  <span className="font-mono-num text-white">{cat.count}</span>
+                  <span className="text-slate-500">Number of bets</span>
+                  <span className="font-mono-num font-semibold text-[#061852]">{cat.count}</span>
                 </div>
 
                 <div className="relative flex items-center justify-between">
-                  <span className="absolute -left-6 w-3.5 h-3.5 rounded-full border border-[#38BDF8] bg-[#0C1338] flex items-center justify-center">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#FFD13B]" />
+                  <span className="absolute -left-6 w-3.5 h-3.5 rounded-full border border-[#E60012] bg-white flex items-center justify-center">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#E60012]" />
                   </span>
-                  <span className="text-[#9BA8D6]">Winning amount</span>
-                  <span className="font-mono-num text-[#FFD13B]">
+                  <span className="text-slate-500">Winning amount</span>
+                  <span className="font-mono-num font-semibold text-[#059669]">
                     ৳{cat.win.toFixed(2)}
                   </span>
                 </div>

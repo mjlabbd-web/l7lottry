@@ -6,9 +6,9 @@ export const CustomerServicePage: React.FC = () => {
   const navigate = useNavigate();
 
   return (
-    <div className="min-h-screen bg-[#060A1F] text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-[#F3F6FB] text-[#0B1F5C] flex flex-col">
       {/* Top Bar */}
-      <header className="sticky top-0 z-30 coral-gradient text-white shadow-sm">
+      <header className="sticky top-0 z-30 coral-gradient text-white shadow-sm border-b-2 border-[#E60012]">
         <div className="max-w-4xl mx-auto h-[52px] px-3 flex items-center justify-between">
           <button
             type="button"
@@ -36,7 +36,7 @@ export const CustomerServicePage: React.FC = () => {
 
       <main className="flex-1 w-full max-w-4xl mx-auto">
         {/* Top Customer Service 24H Illustration Banner */}
-        <div className="w-full overflow-hidden bg-[#080D29] border-b border-[#1D2C73]">
+        <div className="w-full overflow-hidden bg-white border-b border-slate-200">
           <img
             src="/assets/icons/cs_hero_banner.png"
             alt="24 Hours Customer Service"
@@ -50,7 +50,7 @@ export const CustomerServicePage: React.FC = () => {
           <button
             type="button"
             onClick={() => navigate('/livechat')}
-            className="w-full rounded-xl bg-[#0C1338] px-4 py-3.5 shadow-md border border-[#1D2C73] flex items-center justify-between hover:bg-[#131E54] active:scale-[0.99] transition-all cursor-pointer"
+            className="w-full rounded-xl bg-white px-4 py-3.5 shadow-sm border border-slate-200 flex items-center justify-between hover:bg-slate-50 active:scale-[0.99] transition-all cursor-pointer"
           >
             <div className="flex items-center gap-3.5">
               <img
@@ -58,11 +58,11 @@ export const CustomerServicePage: React.FC = () => {
                 alt=""
                 aria-hidden="true"
                 draggable={false}
-                className="w-10 h-10 rounded-full object-cover shrink-0 ring-1 ring-[#38BDF8]/40"
+                className="w-10 h-10 rounded-full object-cover shrink-0 ring-2 ring-[#E60012]/25"
               />
-              <span className="text-[15px] font-medium text-white">LiveChat</span>
+              <span className="text-[15px] font-semibold text-[#061852]">LiveChat</span>
             </div>
-            <ChevronRight className="w-5 h-5 text-[#8B98C7]" />
+            <ChevronRight className="w-5 h-5 text-slate-400" />
           </button>
         </div>
       </main>

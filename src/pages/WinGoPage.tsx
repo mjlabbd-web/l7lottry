@@ -228,29 +228,29 @@ export const WinGoPage: React.FC = () => {
 
   return (
     <AppShell showBack>
-      <div className="relative pb-8 bg-[#060A1F]">
-        {/* Blue Top Curve Backdrop */}
-        <div className="coral-gradient h-28 rounded-b-[28px] px-3 pt-2" />
+      <div className="relative pb-8 bg-[#F3F6FB] text-[#0B1F5C]">
+        {/* Navy & Red Top Curve Backdrop */}
+        <div className="coral-gradient h-28 rounded-b-[28px] px-3 pt-2 border-b-2 border-[#E60012]" />
 
         <div className="px-3 -mt-24 space-y-3">
           {/* Wallet Summary Card */}
-          <div className="rounded-2xl bg-[#0C1338] p-4 shadow-md border border-[#1D2C73] text-center space-y-3">
+          <div className="rounded-2xl bg-white p-4 shadow-md border border-slate-200 text-center space-y-3">
             <div>
               <div className="flex items-center justify-center gap-2">
-                <span className="text-2xl font-extrabold text-white font-mono-num">
+                <span className="text-2xl font-extrabold text-[#061852] font-mono-num">
                   ৳{balance.toFixed(2)}
                 </span>
                 <button
                   type="button"
                   onClick={refreshBalance}
                   aria-label="Refresh balance"
-                  className="p-1 text-[#9BA8D6] hover:text-white cursor-pointer"
+                  className="p-1 text-slate-400 hover:text-[#E60012] cursor-pointer"
                 >
                   <RefreshCw className="w-4 h-4" />
                 </button>
               </div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9BA8D6] mt-0.5">
-                <Wallet className="w-3.5 h-3.5 text-[#38BDF8]" />
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 mt-0.5">
+                <Wallet className="w-3.5 h-3.5 text-[#E60012]" />
                 <span>Wallet balance</span>
               </div>
             </div>
@@ -259,14 +259,14 @@ export const WinGoPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/withdraw')}
-                className="py-2 rounded-full bg-[#1C2C72] text-white text-sm font-bold shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
+                className="py-2 rounded-full bg-[#061852] text-white text-sm font-bold shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
               >
                 Withdraw
               </button>
               <button
                 type="button"
                 onClick={() => navigate('/deposit')}
-                className="py-2 rounded-full bg-[#1C8AE6] text-white text-sm font-bold shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
+                className="py-2 rounded-full l7-cta-gradient text-white text-sm font-bold shadow-sm active:scale-[0.98] transition-transform cursor-pointer"
               >
                 Deposit
               </button>
@@ -277,13 +277,13 @@ export const WinGoPage: React.FC = () => {
           <AnnouncementTicker compact />
 
           {gameTitleParam && (
-            <div className="text-center text-xs font-semibold text-[#38BDF8]">
+            <div className="text-center text-xs font-semibold text-[#E60012]">
               {gameTitleParam} Arena · Demo Mode Simulation
             </div>
           )}
 
           {/* 4 Game Mode Selector Cards */}
-          <div className="grid grid-cols-4 gap-2 bg-[#0C1338] rounded-2xl p-1.5 shadow-sm border border-[#1D2C73]">
+          <div className="grid grid-cols-4 gap-2 bg-white rounded-2xl p-1.5 shadow-sm border border-slate-200">
             {modeTabs.map((item) => {
               const active = mode === item.key;
               return (
@@ -293,11 +293,11 @@ export const WinGoPage: React.FC = () => {
                   onClick={() => setMode(item.key)}
                   className={`rounded-xl py-2 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${
                     active
-                      ? 'coral-gradient text-white shadow-sm'
-                      : 'text-[#9BA8D6] hover:bg-white/5'
+                      ? 'l7-cta-gradient text-white shadow-sm'
+                      : 'text-slate-500 hover:bg-slate-50'
                   }`}
                 >
-                  <Clock className={`w-5 h-5 mb-1 ${active ? 'text-white' : 'text-[#7988BA]'}`} />
+                  <Clock className={`w-5 h-5 mb-1 ${active ? 'text-white' : 'text-slate-400'}`} />
                   <span className="text-[11px] font-bold leading-tight">{item.line1}</span>
                   <span className="text-[11px] font-bold leading-tight">{item.line2}</span>
                 </button>
@@ -306,7 +306,7 @@ export const WinGoPage: React.FC = () => {
           </div>
 
           {/* Countdown & Period Card */}
-          <div className="coral-gradient rounded-2xl p-3.5 text-white shadow-md relative overflow-hidden">
+          <div className="coral-gradient rounded-2xl p-3.5 text-white shadow-md relative overflow-hidden border-b-2 border-[#E60012]">
             <div className="grid grid-cols-2 gap-3 items-center">
               <div className="space-y-2 border-r border-white/25 pr-2">
                 <button
@@ -333,17 +333,17 @@ export const WinGoPage: React.FC = () => {
               <div className="text-right space-y-1.5 pl-1">
                 <div className="text-xs font-semibold text-white/95">Time remaining</div>
                 <div className="flex items-center justify-end gap-1 font-mono-num">
-                  <span className="w-6 h-7 rounded bg-white text-slate-900 font-extrabold text-base flex items-center justify-center shadow-sm">
+                  <span className="w-6 h-7 rounded bg-white text-[#061852] font-extrabold text-base flex items-center justify-center shadow-sm">
                     {mins[0]}
                   </span>
-                  <span className="w-6 h-7 rounded bg-white text-slate-900 font-extrabold text-base flex items-center justify-center shadow-sm">
+                  <span className="w-6 h-7 rounded bg-white text-[#061852] font-extrabold text-base flex items-center justify-center shadow-sm">
                     {mins[1]}
                   </span>
                   <span className="text-white font-extrabold text-base px-0.5">:</span>
-                  <span className="w-6 h-7 rounded bg-white text-slate-900 font-extrabold text-base flex items-center justify-center shadow-sm">
+                  <span className="w-6 h-7 rounded bg-white text-[#061852] font-extrabold text-base flex items-center justify-center shadow-sm">
                     {secs[0]}
                   </span>
-                  <span className="w-6 h-7 rounded bg-white text-slate-900 font-extrabold text-base flex items-center justify-center shadow-sm">
+                  <span className="w-6 h-7 rounded bg-white text-[#061852] font-extrabold text-base flex items-center justify-center shadow-sm">
                     {secs[1]}
                   </span>
                 </div>
@@ -355,13 +355,13 @@ export const WinGoPage: React.FC = () => {
           </div>
 
           {/* Betting Controls Card with 5-second big countdown overlay */}
-          <div className="relative rounded-2xl bg-[#0C1338] p-3.5 shadow-md border border-[#1D2C73] space-y-3 overflow-hidden">
+          <div className="relative rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 space-y-3 overflow-hidden">
             {isLocked && (
-              <div className="absolute inset-0 z-30 bg-black/65 backdrop-blur-[1.5px] flex items-center justify-center gap-4">
-                <div className="w-28 h-36 rounded-2xl bg-[#080D29] border border-[#38BDF8]/50 shadow-xl flex items-center justify-center text-[84px] font-black text-[#38BDF8] font-mono-num leading-none">
+              <div className="absolute inset-0 z-30 bg-[#061852]/70 backdrop-blur-[1.5px] flex items-center justify-center gap-4">
+                <div className="w-28 h-36 rounded-2xl bg-white border-2 border-[#E60012] shadow-xl flex items-center justify-center text-[84px] font-black text-[#E60012] font-mono-num leading-none">
                   0
                 </div>
-                <div className="w-28 h-36 rounded-2xl bg-[#080D29] border border-[#38BDF8]/50 shadow-xl flex items-center justify-center text-[84px] font-black text-white font-mono-num leading-none">
+                <div className="w-28 h-36 rounded-2xl bg-white border-2 border-[#E60012] shadow-xl flex items-center justify-center text-[84px] font-black text-[#061852] font-mono-num leading-none">
                   {remaining}
                 </div>
               </div>
@@ -393,14 +393,14 @@ export const WinGoPage: React.FC = () => {
             </div>
 
             {/* 0 - 9 Number Balls Grid */}
-            <div className="rounded-2xl bg-[#080D29] border border-[#1D2C73] p-3 grid grid-cols-5 gap-y-3 gap-x-2 justify-items-center">
+            <div className="rounded-2xl bg-[#F3F6FB] border border-slate-200 p-3 grid grid-cols-5 gap-y-3 gap-x-2 justify-items-center">
               {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
                 <button
                   key={num}
                   type="button"
                   onClick={() => openSlip(String(num))}
                   className={`wingo-ball ${getBallClass(num)} w-12 h-12 text-lg transition-transform active:scale-90 cursor-pointer ${
-                    highlightedNum === num ? 'ring-4 ring-[#38BDF8]/60 scale-110' : 'hover:scale-105'
+                    highlightedNum === num ? 'ring-4 ring-[#E60012]/50 scale-110' : 'hover:scale-105'
                   }`}
                 >
                   {num}
@@ -413,7 +413,7 @@ export const WinGoPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleRandomPick}
-                className="px-2.5 py-1.5 rounded-lg border border-[#38BDF8] text-[#38BDF8] text-xs font-bold shrink-0 inline-flex items-center gap-1 hover:bg-white/5 cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg border border-[#E60012] text-[#E60012] text-xs font-bold shrink-0 inline-flex items-center gap-1 hover:bg-rose-50 cursor-pointer"
               >
                 <Shuffle className="w-3 h-3" />
                 <span>Random</span>
@@ -426,7 +426,7 @@ export const WinGoPage: React.FC = () => {
                   className={`px-2.5 py-1.5 rounded-lg text-xs font-bold shrink-0 transition-colors cursor-pointer ${
                     multiplier === m
                       ? 'bg-[#16B964] text-white'
-                      : 'bg-[#080D29] text-slate-300 hover:bg-[#131E54]'
+                      : 'bg-[#F3F6FB] text-[#061852] border border-slate-200 hover:bg-slate-200/70'
                   }`}
                 >
                   X{m}
@@ -455,12 +455,12 @@ export const WinGoPage: React.FC = () => {
 
           {/* Live Active Bet Strip for Current Period */}
           {activePeriodBets.length > 0 && (
-            <div className="rounded-2xl bg-[#0C1338] border border-[#38BDF8]/50 p-3 shadow-md space-y-2">
+            <div className="rounded-2xl bg-white border border-[#E60012]/40 p-3 shadow-sm space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-[#38BDF8]">
+                <span className="font-bold text-[#061852]">
                   Active Bet · Period {periodId}
                 </span>
-                <span className="font-mono-num font-bold text-[#FFD13B]">
+                <span className="font-mono-num font-bold text-[#E60012]">
                   Draw in {mins}:{secs}
                 </span>
               </div>
@@ -477,23 +477,23 @@ export const WinGoPage: React.FC = () => {
                       ? 'bg-[#F64444] text-white'
                       : bet.selection === 'Violet'
                       ? 'bg-[#9B51E0] text-white'
-                      : 'bg-[#1EA3EC] text-white';
+                      : 'bg-[#061852] text-white';
                   return (
                     <div
                       key={bet.id}
-                      className="rounded-xl bg-[#080D29] border border-[#1D2C73] px-3 py-2 flex items-center justify-between text-xs"
+                      className="rounded-xl bg-[#F3F6FB] border border-slate-200 px-3 py-2 flex items-center justify-between text-xs"
                     >
                       <div className="flex items-center gap-2">
                         <span className={`px-2.5 py-0.5 rounded-md font-extrabold ${sideColor}`}>
                           {bet.selection}
                         </span>
-                        <span className="text-[#9BA8D6] font-mono-num">X{bet.multiplier}</span>
+                        <span className="text-slate-500 font-mono-num">X{bet.multiplier}</span>
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono-num font-extrabold text-white">
+                        <span className="font-mono-num font-extrabold text-[#061852]">
                           ৳{bet.amount.toFixed(2)}
                         </span>
-                        <span className="px-2 py-0.5 rounded border border-[#FFD13B]/60 text-[#FFD13B] text-[10px] font-bold">
+                        <span className="px-2 py-0.5 rounded border border-amber-200 bg-amber-50 text-amber-700 text-[10px] font-bold">
                           Pending
                         </span>
                       </div>
@@ -522,8 +522,8 @@ export const WinGoPage: React.FC = () => {
                   onClick={() => setActiveTab(tab.id as typeof activeTab)}
                   className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                     active
-                      ? 'coral-gradient text-white shadow-sm'
-                      : 'bg-[#0C1338] text-slate-300 border border-[#1D2C73]'
+                      ? 'l7-cta-gradient text-white shadow-sm'
+                      : 'bg-white text-slate-600 border border-slate-200'
                   }`}
                 >
                   {tab.label}
@@ -542,10 +542,11 @@ export const WinGoPage: React.FC = () => {
         open={Boolean(slipSelection)}
         onClose={() => setSlipSelection(null)}
         title={`WinGo ${mode} · Select ${slipSelection ?? ''}`}
+        tone="light"
       >
         <div className="space-y-4">
           <div>
-            <div className="text-xs font-semibold text-slate-300 mb-2">Balance Unit (Demo)</div>
+            <div className="text-xs font-semibold text-slate-600 mb-2">Balance Unit (Demo)</div>
             <div className="grid grid-cols-4 gap-2">
               {BASE_AMOUNTS.map((amt) => (
                 <button
@@ -555,7 +556,7 @@ export const WinGoPage: React.FC = () => {
                   className={`py-2 rounded-lg text-xs font-bold font-mono-num cursor-pointer ${
                     baseAmount === amt
                       ? 'coral-gradient text-white'
-                      : 'bg-[#131E54] text-slate-200'
+                      : 'bg-[#F3F6FB] text-[#061852] border border-slate-200'
                   }`}
                 >
                   ৳{amt}
@@ -565,7 +566,7 @@ export const WinGoPage: React.FC = () => {
           </div>
 
           <div>
-            <div className="text-xs font-semibold text-slate-300 mb-2">Multiplier</div>
+            <div className="text-xs font-semibold text-slate-600 mb-2">Multiplier</div>
             <div className="grid grid-cols-6 gap-1.5">
               {MULTIPLIERS.map((m) => (
                 <button
@@ -575,7 +576,7 @@ export const WinGoPage: React.FC = () => {
                   className={`py-2 rounded-lg text-xs font-bold font-mono-num cursor-pointer ${
                     slipMultiplier === m
                       ? 'bg-[#16B964] text-white'
-                      : 'bg-[#131E54] text-slate-200'
+                      : 'bg-[#F3F6FB] text-[#061852] border border-slate-200'
                   }`}
                 >
                   X{m}
@@ -584,9 +585,9 @@ export const WinGoPage: React.FC = () => {
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#131E54] p-3 flex items-center justify-between text-xs">
-            <span className="text-slate-300">Simulated Entry Total</span>
-            <span className="text-base font-extrabold text-[#38BDF8] font-mono-num">
+          <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3 flex items-center justify-between text-xs">
+            <span className="text-slate-600">Simulated Entry Total</span>
+            <span className="text-base font-extrabold text-[#E60012] font-mono-num">
               ৳{(baseAmount * slipMultiplier).toFixed(2)}
             </span>
           </div>
@@ -595,7 +596,7 @@ export const WinGoPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setSlipSelection(null)}
-              className="py-2.5 rounded-full bg-[#242F73] text-slate-200 text-sm font-bold cursor-pointer"
+              className="py-2.5 rounded-full bg-slate-100 text-[#061852] text-sm font-bold cursor-pointer hover:bg-slate-200"
             >
               Cancel
             </button>
@@ -615,12 +616,13 @@ export const WinGoPage: React.FC = () => {
         open={howToPlayOpen}
         onClose={() => setHowToPlayOpen(false)}
         title="How to Play WinGo (Demo)"
+        tone="light"
       >
-        <div className="space-y-2.5 text-xs text-slate-300 leading-relaxed">
+        <div className="space-y-2.5 text-xs text-slate-600 leading-relaxed">
           <p>1. Choose a countdown interval: 30sec, 1Min, 3Min, or 5Min.</p>
           <p>2. Pick Green, Red, Violet, an exact number (0–9), or Big (5–9) / Small (0–4).</p>
           <p>3. When the countdown timer reaches 00:00, a simulated result is drawn for the period.</p>
-          <p className="text-[#38BDF8] font-semibold">
+          <p className="text-[#E60012] font-semibold">
             Note: All draws and balances in this UI are simulated demo credits.
           </p>
         </div>
@@ -631,8 +633,9 @@ export const WinGoPage: React.FC = () => {
         open={depositRequiredOpen}
         onClose={() => setDepositRequiredOpen(false)}
         title="Deposit Required"
+        tone="light"
       >
-        <div className="space-y-4 text-xs text-slate-300">
+        <div className="space-y-4 text-xs text-slate-600">
           <p className="leading-relaxed">
             You must make a deposit first before placing bets or claiming bonuses.
           </p>
@@ -640,7 +643,7 @@ export const WinGoPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setDepositRequiredOpen(false)}
-              className="py-2.5 rounded-full bg-[#242F73] text-slate-200 font-bold cursor-pointer"
+              className="py-2.5 rounded-full bg-slate-100 text-[#061852] font-bold cursor-pointer hover:bg-slate-200"
             >
               Close
             </button>

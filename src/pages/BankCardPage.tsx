@@ -88,9 +88,9 @@ export const BankCardPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#060A1F] text-slate-100 pb-12">
-      {/* Top Header matching user's "E-Wallet Payment Method" screenshot */}
-      <header className="sticky top-0 z-30 bg-[#0B1238] text-white border-b border-[#1D2C73]">
+    <div className="min-h-screen bg-[#F3F6FB] text-[#0B1F5C] pb-12">
+      {/* Top Header */}
+      <header className="sticky top-0 z-30 coral-gradient text-white border-b-2 border-[#E60012]">
         <div className="max-w-4xl mx-auto h-[52px] px-3 flex items-center justify-between">
           <button
             type="button"
@@ -140,14 +140,14 @@ export const BankCardPage: React.FC = () => {
 
         {/* Max 2 Cards Locked Banner */}
         {isMaxLocked ? (
-          <div className="rounded-2xl bg-[#0C1338] border border-emerald-400/40 p-5 text-center space-y-2.5">
-            <div className="mx-auto w-12 h-12 rounded-full bg-emerald-500/20 flex items-center justify-center">
-              <ShieldCheck className="w-6 h-6 text-emerald-400" />
+          <div className="rounded-2xl bg-white border border-emerald-200 shadow-sm p-5 text-center space-y-2.5">
+            <div className="mx-auto w-12 h-12 rounded-full bg-emerald-50 flex items-center justify-center">
+              <ShieldCheck className="w-6 h-6 text-[#059669]" />
             </div>
-            <div className="text-sm font-extrabold text-white">
+            <div className="text-sm font-extrabold text-[#061852]">
               ব্যাংক কার্ড সেটআপ সম্পূর্ণ হয়েছে (২/২)
             </div>
-            <p className="text-xs text-[#9BA8D6] leading-relaxed">
+            <p className="text-xs text-slate-500 leading-relaxed">
               সর্বোচ্চ ২টি নাম্বার (bKash ও Nagad) সেটআপ করা হয়েছে। নিরাপত্তার কারণে আর কোনো নতুন নাম্বার যুক্ত বা পরিবর্তন করা যাবে না।
             </p>
             <button
@@ -162,20 +162,20 @@ export const BankCardPage: React.FC = () => {
           /* Setup New Bank Card Form */
           <form
             onSubmit={handleSubmit}
-            className="rounded-2xl bg-[#0C1338] border border-[#1D2C73] p-4 space-y-4 shadow-md"
+            className="rounded-2xl bg-white border border-slate-200 p-4 space-y-4 shadow-sm"
           >
             <div className="space-y-1">
-              <h2 className="text-[15px] font-extrabold text-white">
+              <h2 className="text-[15px] font-extrabold text-[#061852]">
                 ব্যাংক কার্ড সেটআপ করুন ({bankCards.length}/2)
               </h2>
-              <p className="text-[11.5px] text-amber-300/90 leading-snug">
+              <p className="text-[11.5px] text-amber-700 leading-snug">
                 সর্বোচ্চ ২টি নাম্বার (bKash ও Nagad) সেটআপ করতে পারবেন। একবার সেভ করলে আর কখনো পরিবর্তন করা যাবে না।
               </p>
             </div>
 
             {/* Method Selector */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-[#9BA8D6]">পেমেন্ট মেথড নির্বাচন করুন</label>
+              <label className="text-xs font-bold text-[#061852]">পেমেন্ট মেথড নির্বাচন করুন</label>
               <div className="grid grid-cols-2 gap-2.5">
                 {availableProviders.map((prov) => {
                   const active = activeProvider === prov;
@@ -186,8 +186,8 @@ export const BankCardPage: React.FC = () => {
                       onClick={() => setSelectedProvider(prov)}
                       className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border flex items-center justify-center gap-2 transition cursor-pointer ${
                         active
-                          ? 'l7-cta-gradient text-white border-[#38BDF8]/70 shadow'
-                          : 'bg-[#080D29] text-slate-300 border-[#1D2C73]'
+                          ? 'l7-cta-gradient text-white border-[#E60012] shadow-sm'
+                          : 'bg-[#F3F6FB] text-[#061852] border-slate-200'
                       }`}
                     >
                       <Wallet className="w-4 h-4" />
@@ -200,20 +200,20 @@ export const BankCardPage: React.FC = () => {
 
             {/* Holder Name */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-[#9BA8D6]">Name (আপনার নাম)</label>
+              <label className="text-xs font-bold text-[#061852]">Name (আপনার নাম)</label>
               <input
                 type="text"
                 required
                 value={holderName}
                 onChange={(e) => setHolderName(e.target.value)}
                 placeholder="Enter full name"
-                className="w-full rounded-xl bg-[#080D29] border border-[#1D2C73] px-3.5 py-2.5 text-sm font-semibold text-white placeholder:text-slate-500 focus:outline-none focus:border-[#38BDF8]"
+                className="w-full rounded-xl bg-[#F3F6FB] border border-slate-200 px-3.5 py-2.5 text-sm font-semibold text-[#061852] placeholder:text-slate-400 focus:outline-none focus:border-[#061852]"
               />
             </div>
 
             {/* Wallet Number */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-[#9BA8D6]">
+              <label className="text-xs font-bold text-[#061852]">
                 {activeProvider} Wallet Number
               </label>
               <input
@@ -222,29 +222,29 @@ export const BankCardPage: React.FC = () => {
                 value={walletNumber}
                 onChange={(e) => setWalletNumber(e.target.value)}
                 placeholder="01XXXXXXXXX"
-                className="w-full rounded-xl bg-[#080D29] border border-[#1D2C73] px-3.5 py-2.5 text-sm font-mono-num font-bold text-white placeholder:text-slate-500 focus:outline-none focus:border-[#38BDF8]"
+                className="w-full rounded-xl bg-[#F3F6FB] border border-slate-200 px-3.5 py-2.5 text-sm font-mono-num font-bold text-[#061852] placeholder:text-slate-400 focus:outline-none focus:border-[#061852]"
               />
             </div>
 
             {/* Account Password Verification */}
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-[#9BA8D6]">
+              <label className="text-xs font-bold text-[#061852]">
                 Password (অ্যাকাউন্ট পাসওয়ার্ড)
               </label>
-              <div className="flex items-center gap-2 rounded-xl bg-[#080D29] border border-[#1D2C73] px-3.5 py-2.5 focus-within:border-[#38BDF8]">
-                <Lock className="w-4 h-4 text-[#38BDF8] shrink-0" />
+              <div className="flex items-center gap-2 rounded-xl bg-[#F3F6FB] border border-slate-200 px-3.5 py-2.5 focus-within:border-[#061852]">
+                <Lock className="w-4 h-4 text-[#E60012] shrink-0" />
                 <input
                   type={showPass ? 'text' : 'password'}
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter login password"
-                  className="w-full bg-transparent text-sm font-semibold text-white placeholder:text-slate-500 focus:outline-none"
+                  className="w-full bg-transparent text-sm font-semibold text-[#061852] placeholder:text-slate-400 focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPass((v) => !v)}
-                  className="text-slate-400 hover:text-white cursor-pointer"
+                  className="text-slate-400 hover:text-[#061852] cursor-pointer"
                 >
                   {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>

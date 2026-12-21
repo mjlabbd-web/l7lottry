@@ -24,7 +24,7 @@ export const PromotionPage: React.FC = () => {
 
   return (
     <AppShell>
-      <div className="pb-8 bg-[#060A1F]">
+      <div className="pb-8 bg-[#F3F6FB]">
         {/* Red-to-Blue Diagonal Wave Hero */}
         <div className="relative overflow-hidden l7-hero-wave px-4 pt-5 pb-20 text-center text-white">
           <svg
@@ -40,7 +40,7 @@ export const PromotionPage: React.FC = () => {
           <div className="relative space-y-2">
             <div className="text-[28px] font-bold font-mono-num leading-none">0</div>
             <div>
-              <span className="inline-block rounded-full bg-[#0C1338] px-5 py-1 text-[13px] font-medium text-[#79A6FF] shadow-xs border border-[#1D2C73]">
+              <span className="inline-block rounded-full bg-white px-5 py-1 text-[13px] font-bold text-[#061852] shadow-sm border border-white/60">
                 Yesterday&apos;s total commission
               </span>
             </div>
@@ -51,31 +51,31 @@ export const PromotionPage: React.FC = () => {
         </div>
 
         <div className="relative z-10 px-3 -mt-16 space-y-3.5">
-          {/* Direct Subordinates vs Team Subordinates Deep Navy Card */}
-          <div className="rounded-2xl bg-[#0C1338] overflow-hidden shadow-lg border border-[#1D2C73]">
-            <div className="grid grid-cols-2 bg-[#1D2D82] text-white text-center text-[13px] font-medium">
+          {/* Direct Subordinates vs Team Subordinates Card */}
+          <div className="rounded-2xl bg-white overflow-hidden shadow-md border border-slate-200">
+            <div className="grid grid-cols-2 bg-[#061852] text-white text-center text-[13px] font-semibold">
               <div className="py-2.5 px-2">Direct subordinates</div>
               <div className="py-2.5 px-2">Team subordinates</div>
             </div>
 
-            <div className="grid grid-cols-2 divide-x divide-white/10 text-center py-3.5">
+            <div className="grid grid-cols-2 divide-x divide-slate-200 text-center py-3.5">
               {[0, 1].map((idx) => (
                 <div key={idx} className="px-2.5 space-y-3">
                   <div>
-                    <div className="text-[15px] font-bold text-white font-mono-num">0</div>
-                    <div className="text-[11px] text-[#DCE4FF] mt-0.5">Number of register</div>
+                    <div className="text-[15px] font-bold text-[#061852] font-mono-num">0</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">Number of register</div>
                   </div>
                   <div>
-                    <div className="text-[15px] font-bold text-[#10B981] font-mono-num">0</div>
-                    <div className="text-[11px] text-[#DCE4FF] mt-0.5">Deposit number</div>
+                    <div className="text-[15px] font-bold text-[#059669] font-mono-num">0</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">Deposit number</div>
                   </div>
                   <div>
-                    <div className="text-[15px] font-bold text-[#F59E0B] font-mono-num">0</div>
-                    <div className="text-[11px] text-[#DCE4FF] mt-0.5">Deposit amount</div>
+                    <div className="text-[15px] font-bold text-[#D97706] font-mono-num">0</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">Deposit amount</div>
                   </div>
                   <div>
-                    <div className="text-[15px] font-bold text-white font-mono-num">0</div>
-                    <div className="text-[11px] text-[#DCE4FF] mt-0.5 leading-snug">
+                    <div className="text-[15px] font-bold text-[#061852] font-mono-num">0</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
                       Number of people making first deposit
                     </div>
                   </div>
@@ -93,13 +93,13 @@ export const PromotionPage: React.FC = () => {
             INVITATION LINK
           </button>
 
-          {/* 4 Deep Navy Menu Cards */}
+          {/* 4 Menu Cards */}
           <div className="space-y-2.5">
             {/* Row 1: Copy invitation code */}
             <button
               type="button"
               onClick={() => handleCopy(inviteCode, 'Invitation code')}
-              className="w-full rounded-xl bg-[#0C1338] border border-[#1D2C73] px-4 py-3 flex items-center justify-between hover:bg-[#131E54] transition-colors cursor-pointer"
+              className="w-full rounded-xl bg-white border border-slate-200 shadow-sm px-4 py-3 flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-3">
                 <img
@@ -107,13 +107,13 @@ export const PromotionPage: React.FC = () => {
                   alt=""
                   aria-hidden="true"
                   draggable={false}
-                  className="w-8 h-8 rounded-lg object-cover ring-1 ring-amber-400/45 shrink-0"
+                  className="w-8 h-8 rounded-lg object-cover ring-1 ring-amber-400/50 shrink-0"
                 />
-                <span className="text-[13.5px] font-medium text-white">Copy invitation code</span>
+                <span className="text-[13.5px] font-semibold text-[#061852]">Copy invitation code</span>
               </div>
-              <div className="flex items-center gap-2 text-[13px] font-mono-num text-[#DCE4FF]">
+              <div className="flex items-center gap-2 text-[13px] font-mono-num text-[#0B1F5C]">
                 <span>{inviteCode}</span>
-                <Copy className="w-4 h-4 text-[#38BDF8]" />
+                <Copy className="w-4 h-4 text-[#E60012]" />
               </div>
             </button>
 
@@ -121,7 +121,7 @@ export const PromotionPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setActiveSheet('subordinate')}
-              className="w-full rounded-xl bg-[#0C1338] border border-[#1D2C73] px-4 py-3 flex items-center justify-between hover:bg-[#131E54] transition-colors cursor-pointer"
+              className="w-full rounded-xl bg-white border border-slate-200 shadow-sm px-4 py-3 flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-3">
                 <img
@@ -129,18 +129,18 @@ export const PromotionPage: React.FC = () => {
                   alt=""
                   aria-hidden="true"
                   draggable={false}
-                  className="w-8 h-8 rounded-lg object-cover ring-1 ring-sky-400/45 shrink-0"
+                  className="w-8 h-8 rounded-lg object-cover ring-1 ring-sky-400/50 shrink-0"
                 />
-                <span className="text-[13.5px] font-medium text-white">Subordinate data</span>
+                <span className="text-[13.5px] font-semibold text-[#061852]">Subordinate data</span>
               </div>
-              <ChevronRight className="w-4 h-4 text-white" />
+              <ChevronRight className="w-4 h-4 text-[#E60012]" />
             </button>
 
             {/* Row 3: Subordinate data (Partner / Team subordinates) */}
             <button
               type="button"
               onClick={() => setActiveSheet('partner')}
-              className="w-full rounded-xl bg-[#0C1338] border border-[#1D2C73] px-4 py-3 flex items-center justify-between hover:bg-[#131E54] transition-colors cursor-pointer"
+              className="w-full rounded-xl bg-white border border-slate-200 shadow-sm px-4 py-3 flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-3">
                 <img
@@ -148,18 +148,18 @@ export const PromotionPage: React.FC = () => {
                   alt=""
                   aria-hidden="true"
                   draggable={false}
-                  className="w-8 h-8 rounded-lg object-cover ring-1 ring-emerald-400/45 shrink-0"
+                  className="w-8 h-8 rounded-lg object-cover ring-1 ring-emerald-400/50 shrink-0"
                 />
-                <span className="text-[13.5px] font-medium text-white">Subordinate data</span>
+                <span className="text-[13.5px] font-semibold text-[#061852]">Subordinate data</span>
               </div>
-              <ChevronRight className="w-4 h-4 text-white" />
+              <ChevronRight className="w-4 h-4 text-[#E60012]" />
             </button>
 
             {/* Row 4: Commission detail */}
             <button
               type="button"
               onClick={() => setActiveSheet('commission')}
-              className="w-full rounded-xl bg-[#0C1338] border border-[#1D2C73] px-4 py-3 flex items-center justify-between hover:bg-[#131E54] transition-colors cursor-pointer"
+              className="w-full rounded-xl bg-white border border-slate-200 shadow-sm px-4 py-3 flex items-center justify-between hover:bg-slate-50 transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-3">
                 <img
@@ -167,11 +167,11 @@ export const PromotionPage: React.FC = () => {
                   alt=""
                   aria-hidden="true"
                   draggable={false}
-                  className="w-8 h-8 rounded-lg object-cover ring-1 ring-purple-400/45 shrink-0"
+                  className="w-8 h-8 rounded-lg object-cover ring-1 ring-purple-400/50 shrink-0"
                 />
-                <span className="text-[13.5px] font-medium text-white">Commission detail</span>
+                <span className="text-[13.5px] font-semibold text-[#061852]">Commission detail</span>
               </div>
-              <ChevronRight className="w-4 h-4 text-white" />
+              <ChevronRight className="w-4 h-4 text-[#E60012]" />
             </button>
           </div>
         </div>
@@ -182,9 +182,10 @@ export const PromotionPage: React.FC = () => {
         open={activeSheet === 'invite'}
         onClose={() => setActiveSheet(null)}
         title="Invitation Link (Demo)"
+        tone="light"
       >
         <div className="space-y-3 text-center">
-          <div className="rounded-xl bg-[#080D29] p-3 text-xs font-mono-num text-slate-200 break-all border border-[#1D2C73]">
+          <div className="rounded-xl bg-[#F3F6FB] p-3 text-xs font-mono-num text-[#061852] break-all border border-slate-200">
             {inviteUrl}
           </div>
           <button
@@ -203,6 +204,7 @@ export const PromotionPage: React.FC = () => {
         open={activeSheet === 'partner'}
         onClose={() => setActiveSheet(null)}
         title="Partner & Subordinate Rewards (Demo)"
+        tone="light"
       >
         <div className="space-y-2.5 text-xs">
           {[
@@ -212,10 +214,10 @@ export const PromotionPage: React.FC = () => {
           ].map((item) => (
             <div
               key={item.tier}
-              className="flex items-center justify-between rounded-xl bg-[#131E54] border border-[#1D2C73] p-3"
+              className="flex items-center justify-between rounded-xl bg-[#F3F6FB] border border-slate-200 p-3"
             >
-              <span className="font-semibold text-slate-200">{item.tier}</span>
-              <span className="font-extrabold text-[#38BDF8] font-mono-num">{item.reward}</span>
+              <span className="font-semibold text-[#061852]">{item.tier}</span>
+              <span className="font-extrabold text-[#E60012] font-mono-num">{item.reward}</span>
             </div>
           ))}
         </div>
@@ -226,11 +228,12 @@ export const PromotionPage: React.FC = () => {
         open={activeSheet === 'subordinate'}
         onClose={() => setActiveSheet(null)}
         title="Subordinate Data (Demo)"
+        tone="light"
       >
         <div className="text-center py-6 space-y-2">
           <Users className="w-10 h-10 text-slate-400 mx-auto" />
-          <div className="text-sm font-bold text-white">No subordinate records yet</div>
-          <p className="text-xs text-slate-300">
+          <div className="text-sm font-bold text-[#061852]">No subordinate records yet</div>
+          <p className="text-xs text-slate-500">
             Share your demo code ({inviteCode}) to test invitation tracking.
           </p>
         </div>
@@ -241,19 +244,20 @@ export const PromotionPage: React.FC = () => {
         open={activeSheet === 'commission'}
         onClose={() => setActiveSheet(null)}
         title="Commission Detail (Demo)"
+        tone="light"
       >
-        <div className="space-y-2 text-xs text-slate-300">
-          <div className="flex justify-between py-2 border-b border-white/10">
+        <div className="space-y-2 text-xs text-slate-600">
+          <div className="flex justify-between py-2 border-b border-slate-200">
             <span>Tier 1 Direct Rebate</span>
-            <span className="font-bold text-white">0.60%</span>
+            <span className="font-bold text-[#061852]">0.60%</span>
           </div>
-          <div className="flex justify-between py-2 border-b border-white/10">
+          <div className="flex justify-between py-2 border-b border-slate-200">
             <span>Tier 2 Team Rebate</span>
-            <span className="font-bold text-white">0.18%</span>
+            <span className="font-bold text-[#061852]">0.18%</span>
           </div>
           <div className="flex justify-between py-2">
             <span>Settlement Schedule</span>
-            <span className="font-bold text-[#38BDF8]">Daily 01:00 AM</span>
+            <span className="font-bold text-[#E60012]">Daily 01:00 AM</span>
           </div>
         </div>
       </ModalSheet>

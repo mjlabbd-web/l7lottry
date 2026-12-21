@@ -46,9 +46,9 @@ export const AttendancePage: React.FC = () => {
 
   return (
     <AppShell showBack headerTitle="Attendance">
-      <div className="min-h-[calc(100vh-116px)] bg-[#060A1F] pb-10 text-slate-100">
+      <div className="min-h-[calc(100vh-116px)] bg-[#F3F6FB] pb-10 text-[#0B1F5C]">
         {/* L7 Hero Banner */}
-        <div className="relative overflow-hidden l7-hero-wave text-white px-4 pt-4 pb-5 border-b border-[#1D2C73]">
+        <div className="relative overflow-hidden l7-hero-wave text-white px-4 pt-4 pb-5 border-b-2 border-[#E60012]">
           {/* Right Calendar Artwork */}
           <img
             src="/assets/icons/att_hero_calendar.png"
@@ -67,8 +67,8 @@ export const AttendancePage: React.FC = () => {
             </div>
 
             {/* Navy & Gold Ribbon Tag */}
-            <div className="inline-block bg-[#0C1338]/90 border border-[#38BDF8]/40 text-white px-3 py-1.5 rounded-r-md shadow-xs text-[12px] font-semibold leading-tight">
-              <div className="text-[#B8C5EE]">Attended consecutively</div>
+            <div className="inline-block bg-[#061852]/90 border border-[#E60012]/50 text-white px-3 py-1.5 rounded-r-md shadow-xs text-[12px] font-semibold leading-tight">
+              <div className="text-white/80">Attended consecutively</div>
               <div className="font-extrabold text-[14px] text-[#FFD13B] font-mono-num">
                 {streakDays} Day
               </div>
@@ -86,14 +86,14 @@ export const AttendancePage: React.FC = () => {
             <button
               type="button"
               onClick={() => setRulesOpen(true)}
-              className="px-6 py-1.5 rounded-full bg-[#0C1338]/90 border border-[#38BDF8]/50 text-[#60C5FF] text-[13px] font-bold shadow cursor-pointer active:scale-95 transition-transform"
+              className="px-6 py-1.5 rounded-full bg-white text-[#061852] text-[13px] font-bold shadow cursor-pointer active:scale-95 transition-transform"
             >
               Game Rules
             </button>
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              className="px-5 py-1.5 rounded-full bg-[#0C1338]/90 border border-[#38BDF8]/50 text-[#60C5FF] text-[13px] font-bold shadow cursor-pointer active:scale-95 transition-transform"
+              className="px-5 py-1.5 rounded-full bg-white text-[#061852] text-[13px] font-bold shadow cursor-pointer active:scale-95 transition-transform"
             >
               Attendance history
             </button>
@@ -108,13 +108,13 @@ export const AttendancePage: React.FC = () => {
               return (
                 <div
                   key={item.day}
-                  className={`rounded-xl bg-[#0C1338] py-3.5 px-2 text-center shadow-md border transition-all ${
+                  className={`rounded-xl bg-white py-3.5 px-2 text-center shadow-sm border transition-all ${
                     isCurrent
-                      ? 'border-[#38BDF8] ring-2 ring-[#38BDF8]/30'
-                      : 'border-[#1D2C73]'
+                      ? 'border-[#E60012] ring-2 ring-[#E60012]/20'
+                      : 'border-slate-200'
                   }`}
                 >
-                  <div className="text-[15px] font-bold text-[#FFD13B] font-mono-num">
+                  <div className="text-[15px] font-bold text-[#D97706] font-mono-num">
                     ৳{item.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </div>
                   <div className="my-2.5 flex justify-center">
@@ -126,7 +126,7 @@ export const AttendancePage: React.FC = () => {
                       className="w-11 h-11 object-contain"
                     />
                   </div>
-                  <div className="text-[12px] font-medium text-[#B8C5EE]">{item.day} Day</div>
+                  <div className="text-[12px] font-semibold text-[#061852]">{item.day} Day</div>
                 </div>
               );
             })}
@@ -134,10 +134,10 @@ export const AttendancePage: React.FC = () => {
 
           {/* 7 Day Special Gift Card */}
           <div
-            className={`rounded-xl bg-[#0C1338] px-4 py-3.5 shadow-md border flex items-center justify-between gap-3 ${
+            className={`rounded-xl bg-white px-4 py-3.5 shadow-sm border flex items-center justify-between gap-3 ${
               streakDays === 7
-                ? 'border-[#38BDF8] ring-2 ring-[#38BDF8]/30'
-                : 'border-[#1D2C73]'
+                ? 'border-[#E60012] ring-2 ring-[#E60012]/20'
+                : 'border-slate-200'
             }`}
           >
             <img
@@ -147,10 +147,10 @@ export const AttendancePage: React.FC = () => {
               className="w-32 h-22 object-contain shrink-0"
             />
             <div className="flex-1 text-center space-y-1">
-              <div className="text-[17px] font-bold text-[#FFD13B] font-mono-num">
+              <div className="text-[17px] font-bold text-[#D97706] font-mono-num">
                 — ৳7,000.00 —
               </div>
-              <div className="text-[13px] font-medium text-[#B8C5EE]">7 Day</div>
+              <div className="text-[13px] font-semibold text-[#061852]">7 Day</div>
             </div>
           </div>
 
@@ -159,8 +159,8 @@ export const AttendancePage: React.FC = () => {
             <button
               type="button"
               onClick={handleAttendance}
-              className={`w-full py-3 rounded-full text-white text-[15px] font-bold shadow-md transition-transform cursor-pointer active:scale-[0.99] ${
-                claimedToday ? 'bg-[#131E54] text-slate-400 cursor-not-allowed' : 'l7-cta-gradient'
+              className={`w-full py-3 rounded-full text-[15px] font-bold shadow-md transition-transform cursor-pointer active:scale-[0.99] ${
+                claimedToday ? 'bg-slate-200 text-slate-500 cursor-not-allowed' : 'l7-cta-gradient text-white'
               }`}
             >
               {claimedToday ? 'Checked in Today' : 'Attendance'}
@@ -170,8 +170,8 @@ export const AttendancePage: React.FC = () => {
       </div>
 
       {/* Game Rules Modal */}
-      <ModalSheet open={rulesOpen} onClose={() => setRulesOpen(false)} title="Attendance Game Rules">
-        <div className="space-y-2.5 text-xs text-slate-300 leading-relaxed">
+      <ModalSheet open={rulesOpen} onClose={() => setRulesOpen(false)} title="Attendance Game Rules" tone="light">
+        <div className="space-y-2.5 text-xs text-slate-600 leading-relaxed">
           <p>1. Make a deposit first to qualify for daily consecutive attendance bonuses.</p>
           <p>2. Rewards increase over 7 consecutive days: ৳20 → ৳40 → ৳90 → ৳200 → ৳500 → ৳2,500 → ৳7,000.</p>
           <p>3. Tap Attendance once per day to claim your current day streak reward.</p>
@@ -179,19 +179,19 @@ export const AttendancePage: React.FC = () => {
       </ModalSheet>
 
       {/* Attendance History Modal */}
-      <ModalSheet open={historyOpen} onClose={() => setHistoryOpen(false)} title="Attendance History">
-        <div className="text-xs text-slate-300">
+      <ModalSheet open={historyOpen} onClose={() => setHistoryOpen(false)} title="Attendance History" tone="light">
+        <div className="text-xs text-slate-600">
           {historyItems.length === 0 ? (
-            <div className="py-6 text-center text-slate-400">No attendance claims yet.</div>
+            <div className="py-6 text-center text-slate-500">No attendance claims yet.</div>
           ) : (
-            <div className="divide-y divide-white/10">
+            <div className="divide-y divide-slate-200">
               {historyItems.map((h, i) => (
                 <div key={i} className="py-2.5 flex items-center justify-between">
                   <div>
-                    <div className="font-bold text-white">Day {h.day} Attendance</div>
-                    <div className="text-[11px] text-slate-400">{h.time}</div>
+                    <div className="font-bold text-[#061852]">Day {h.day} Attendance</div>
+                    <div className="text-[11px] text-slate-500">{h.time}</div>
                   </div>
-                  <div className="font-extrabold text-[#16B964] font-mono-num">
+                  <div className="font-extrabold text-[#059669] font-mono-num">
                     +৳{h.amount.toFixed(2)}
                   </div>
                 </div>

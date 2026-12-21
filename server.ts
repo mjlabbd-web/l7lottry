@@ -585,15 +585,57 @@ function createDefaultSite(): SiteSettings {
     banners: [
       {
         id: 'banner-1',
-        src: '/assets/banners/home_video_banner.png',
-        alt: 'L7 LOTTERY Make A Video Content And Get Exciting Rewards',
-        to: '/activity',
+        src: '/assets/aistudio/IMG_20261221_154613_354_e2a245d7.jpg',
+        alt: 'WinGo Bonus Consecutive 6 Wins Get 250',
+        to: '/wingo',
         active: true,
       },
       {
         id: 'banner-2',
-        src: '/assets/aistudio/IMG-20261216-WA0024_4a6a2808.jpg',
-        alt: 'L7 LOTTERY Welcome Banner',
+        src: '/assets/aistudio/IMG_20261221_154612_840_ad9da0e2.jpg',
+        alt: '15% Loss Bonus',
+        to: '/activity',
+        active: true,
+      },
+      {
+        id: 'banner-3',
+        src: '/assets/aistudio/IMG_20261221_154612_843_937894e9.jpg',
+        alt: 'ADS Fund Invitation Bonus',
+        to: '/promotion',
+        active: true,
+      },
+      {
+        id: 'banner-4',
+        src: '/assets/aistudio/IMG_20261221_154612_845_c7231704.jpg',
+        alt: 'Weekly Bonus Extra Daily Invitation Bonus',
+        to: '/promotion',
+        active: true,
+      },
+      {
+        id: 'banner-5',
+        src: '/assets/aistudio/IMG_20261221_154612_982_7c46db2d.jpg',
+        alt: 'Active Downline Salary',
+        to: '/promotion',
+        active: true,
+      },
+      {
+        id: 'banner-6',
+        src: '/assets/aistudio/IMG_20261221_154613_355_1625ab1d.jpg',
+        alt: 'Second Recharge Bonus',
+        to: '/deposit',
+        active: true,
+      },
+      {
+        id: 'banner-7',
+        src: '/assets/aistudio/IMG_20261221_154613_299_c3a920ed.jpg',
+        alt: 'Weekly Bonus Invitation',
+        to: '/promotion',
+        active: true,
+      },
+      {
+        id: 'banner-8',
+        src: '/assets/aistudio/IMG_20261221_154613_072_54a2b921.jpg',
+        alt: 'Invitation Bonus',
         to: '/promotion',
         active: true,
       },
@@ -974,10 +1016,6 @@ function resolveAuthoritativeDraw(mode: WinGoMode, period: string): WinGoDrawRec
     // Clear one-shot override once consumed by this period
     delete store.wingoOverrides[mode];
     void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
-    broadcastEvent('wingo_override', {
-      mode,
-      active: false,
-    });
   } else {
     const pendingForPeriod = store.bets.filter(
       (b) => b.mode === mode && b.period === period && b.status === 'Pending'
@@ -1124,14 +1162,28 @@ function broadcastAdminRefresh() {
   }
 }
 
+function resolvePublicBanners(banners: SiteSettings['banners'] | undefined): SiteSettings['banners'] {
+  const defaults = createDefaultSite().banners;
+  if (!Array.isArray(banners) || banners.length === 0) return defaults;
+  const legacyOnly = banners.every(
+    (b) =>
+      b.src.includes('/assets/banners/home_video_banner.png') ||
+      b.src.includes('IMG-20261216-WA0024_4a6a2808.jpg')
+  );
+  return legacyOnly ? defaults : banners;
+}
+
 function buildPublicPayload() {
   return {
-    site: store.site,
+    site: {
+      ...store.site,
+      banners: resolvePublicBanners(store.site.banners),
+    },
     wingoOverridesActive: {
-      '30s': Boolean(store.wingoOverrides['30s']),
-      '1m': Boolean(store.wingoOverrides['1m']),
-      '3m': Boolean(store.wingoOverrides['3m']),
-      '5m': Boolean(store.wingoOverrides['5m']),
+      '30s': false,
+      '1m': false,
+      '3m': false,
+      '5m': false,
     },
     crashControl: {
       hardMode: store.crashControl.hardMode,
@@ -1410,7 +1462,6 @@ async function startServer() {
         forcedTrx = Math.max(0, Math.min(9, Math.floor(ov.number)));
         delete store.wingoOverrides[mode];
         void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
-        broadcastEvent('wingo_override', { mode, active: false });
       }
     }
     const draw = generateHardLotteryDraw(
@@ -2353,7 +2404,6 @@ async function startServer() {
 
     scheduleLocalSave();
     void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
-    broadcastEvent('site', buildPublicPayload());
     broadcastAdminRefresh();
 
     res.json({ ok: true, wingoOverrides: store.wingoOverrides });
@@ -2674,7 +2724,7 @@ async function startServer() {
       owner.balance = Number((owner.balance + credited + (matchedTier ? matchedTier.bonus : 0)).toFixed(2));
       owner.totalDeposit = Number((owner.totalDeposit + credited).toFixed(2));
       owner.hasDeposited = true;
-      addRequiredTurnover(owner.id, credited);
+      addRequiredTurnover(owner.id, Math.max(baseDeposit, credited), 2);
 
       if (matchedTier) {
         const record: FirstDepositBonusRecord = {

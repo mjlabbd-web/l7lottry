@@ -107,41 +107,38 @@ export const AppShell: React.FC<AppShellProps> = ({
   ];
 
   return (
-    <div className="min-h-screen bg-[#060A1F] text-slate-100 flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#F3F6FB] text-[#0B1F5C] flex flex-col lg:flex-row">
       {/* Desktop Left Sidebar */}
-      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#0B1238] border-r border-[#1D2C73] z-30">
-        <div className="coral-gradient px-5 py-5 flex items-center justify-between">
+      <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30 shadow-sm">
+        <div className="coral-gradient px-5 py-5 flex items-center justify-between border-b-2 border-[#E60012]">
           <button type="button" onClick={() => navigate('/')} className="cursor-pointer">
             <BrandLogo variant="white" size="md" />
           </button>
-          <span className="text-[10px] font-bold text-white/95 bg-white/20 px-2 py-0.5 rounded-full">
-            DEMO
-          </span>
         </div>
 
         {/* User Wallet Summary */}
-        <div className="p-4 border-b border-[#1D2C73]">
+        <div className="p-4 border-b border-slate-200">
           {user ? (
-            <div className="rounded-xl bg-[#0C1338] p-3.5 space-y-2 border border-[#1D2C73]">
+            <div className="rounded-xl bg-[#F3F6FB] p-3.5 space-y-2 border border-slate-200">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-200 truncate">{user.username}</span>
-                <span className="text-[11px] font-bold text-[#38BDF8]">VIP{user.vipLevel}</span>
+                <span className="text-xs font-bold text-[#0B1F5C] truncate">{user.username}</span>
+                <span className="text-[11px] font-extrabold text-[#E60012]">VIP{user.vipLevel}</span>
               </div>
-              <div className="text-xl font-extrabold text-white font-mono-num">
+              <div className="text-xl font-extrabold text-[#061852] font-mono-num">
                 ৳{balance.toFixed(2)}
               </div>
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => navigate('/deposit')}
-                  className="py-1.5 rounded-lg bg-[#1C8AE6] text-white text-xs font-semibold cursor-pointer hover:opacity-95"
+                  className="py-1.5 rounded-lg bg-[#E60012] text-white text-xs font-bold cursor-pointer hover:bg-[#c80010] transition-colors"
                 >
                   Deposit
                 </button>
                 <button
                   type="button"
                   onClick={() => navigate('/withdraw')}
-                  className="py-1.5 rounded-lg bg-[#2B3782] text-white text-xs font-semibold cursor-pointer hover:opacity-95"
+                  className="py-1.5 rounded-lg bg-[#061852] text-white text-xs font-bold cursor-pointer hover:bg-[#0b2478] transition-colors"
                 >
                   Withdraw
                 </button>
@@ -151,7 +148,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             <button
               type="button"
               onClick={() => navigate('/auth')}
-              className="w-full py-2.5 rounded-xl l7-cta-gradient text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-2.5 rounded-xl l7-cta-gradient text-white text-sm font-bold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
             >
               <LogIn className="w-4 h-4" />
               Login / Register
@@ -160,7 +157,7 @@ export const AppShell: React.FC<AppShellProps> = ({
         </div>
 
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-          <div className="px-3 pb-1 text-[11px] font-semibold text-slate-400">Main Menu</div>
+          <div className="px-3 pb-1 text-[11px] font-bold text-slate-400">Main Menu</div>
           {navItems.map((item) => {
             const Icon = item.icon || Crown;
             return (
@@ -171,8 +168,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                 className={({ isActive }) =>
                   `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
                     isActive
-                      ? 'bg-[#1D78FF]/25 text-[#60C5FF]'
-                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                      ? 'bg-[#061852]/8 text-[#E60012]'
+                      : 'text-[#0B1F5C]/80 hover:bg-slate-100 hover:text-[#061852]'
                   }`
                 }
               >
@@ -182,7 +179,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             );
           })}
 
-          <div className="px-3 pt-4 pb-1 text-[11px] font-semibold text-slate-400">Games &amp; Wallet</div>
+          <div className="px-3 pt-4 pb-1 text-[11px] font-bold text-slate-400">Games &amp; Wallet</div>
           {desktopExtraLinks.map((item) => {
             const Icon = item.icon;
             return (
@@ -192,8 +189,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                 className={({ isActive }) =>
                   `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-colors ${
                     isActive
-                      ? 'bg-[#1D78FF]/25 text-[#60C5FF]'
-                      : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                      ? 'bg-[#061852]/8 text-[#E60012]'
+                      : 'text-[#0B1F5C]/80 hover:bg-slate-100 hover:text-[#061852]'
                   }`
                 }
               >
@@ -204,8 +201,8 @@ export const AppShell: React.FC<AppShellProps> = ({
           })}
         </nav>
 
-        <div className="p-4 border-t border-[#273170] text-[11px] text-slate-400">
-          Simulated frontend demo · LOTTERY7
+        <div className="p-4 border-t border-slate-200 text-[11px] font-medium text-slate-500">
+          LOTTERY7 Official
         </div>
       </aside>
 
@@ -213,7 +210,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       <div className="flex-1 lg:pl-64 flex flex-col min-h-screen pb-24 lg:pb-8">
         {/* Top Header */}
         {headerTitle ? (
-          <header className="sticky top-0 z-30 bg-[#0B1238] text-white border-b border-[#1D2C73]">
+          <header className="sticky top-0 z-30 coral-gradient text-white border-b-2 border-[#E60012] shadow-sm">
             <div className="max-w-4xl mx-auto h-[50px] px-3 flex items-center justify-between">
               <button
                 type="button"
@@ -232,7 +229,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             </div>
           </header>
         ) : (
-          <header className="sticky top-0 z-30 coral-gradient text-white shadow-sm">
+          <header className="sticky top-0 z-30 coral-gradient text-white border-b-2 border-[#E60012] shadow-sm">
             <div className="max-w-4xl mx-auto h-[54px] px-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 {showBack ? (
@@ -290,14 +287,14 @@ export const AppShell: React.FC<AppShellProps> = ({
         <main className="flex-1 w-full max-w-4xl mx-auto">{children}</main>
       </div>
 
-      {/* Fixed Glowing Dark-Blue Bottom Navigation Bar (Mobile / Tablet) matching user's 4 screenshots */}
+      {/* Fixed Crisp White + Navy + Red Bottom Navigation Bar (Mobile / Tablet) */}
       <nav
         aria-label="Bottom Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[66px] bg-gradient-to-b from-[#0C1D63] via-[#07113E] to-[#040924] border-t border-[#2E8EFF]/75 shadow-[0_-4px_24px_rgba(24,119,255,0.42)]"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[66px] bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(6,24,82,0.08)]"
       >
-        {/* Top subtle cyan horizon glow line */}
+        {/* Top subtle navy-red accent line */}
         <div
-          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-[#5BC8FF] to-transparent opacity-85"
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#061852] via-[#E60012] to-[#061852] opacity-85"
           aria-hidden="true"
         />
 
@@ -313,15 +310,15 @@ export const AppShell: React.FC<AppShellProps> = ({
                   {({ isActive }) => (
                     <>
                       <span
-                        className={`w-[58px] h-[58px] rounded-full overflow-hidden bg-gradient-to-b from-[#2AAEFF] via-[#0E69FF] to-[#0436BA] flex items-center justify-center text-white border-[2px] border-[#6FD4FF]/90 shadow-[0_0_22px_rgba(33,150,255,0.75)] transition-transform ${
+                        className={`w-[58px] h-[58px] rounded-full overflow-hidden bg-gradient-to-b from-[#FF2A3D] via-[#E60012] to-[#061852] flex items-center justify-center text-white border-[3px] border-white shadow-[0_6px_18px_rgba(230,0,18,0.38)] transition-transform ${
                           isActive ? 'scale-105' : ''
                         }`}
                       >
                         <DockPromotionOrb />
                       </span>
                       <span
-                        className={`text-[11px] font-semibold mt-0.5 leading-tight ${
-                          isActive ? 'text-white' : 'text-[#DCE7FF]'
+                        className={`text-[11px] font-bold mt-0.5 leading-tight ${
+                          isActive ? 'text-[#E60012]' : 'text-[#0B1F5C]'
                         }`}
                       >
                         {item.label}
@@ -345,8 +342,8 @@ export const AppShell: React.FC<AppShellProps> = ({
                       {item.dockIcon}
                     </span>
                     <span
-                      className={`text-[11px] font-semibold mt-0.5 leading-tight ${
-                        isActive ? 'text-[#67CCFF]' : 'text-[#DCE7FF]'
+                      className={`text-[11px] font-bold mt-0.5 leading-tight ${
+                        isActive ? 'text-[#E60012]' : 'text-[#0B1F5C]/80'
                       }`}
                     >
                       {item.label}
@@ -360,32 +357,32 @@ export const AppShell: React.FC<AppShellProps> = ({
       </nav>
 
       {/* Notifications Sheet */}
-      <ModalSheet open={notifOpen} onClose={() => setNotifOpen(false)} title="Notifications">
+      <ModalSheet open={notifOpen} onClose={() => setNotifOpen(false)} title="Notifications" tone="light">
         <div className="space-y-3">
-          <div className="rounded-xl bg-[#131E54] p-3.5 border border-[#1D2C73]">
-            <p className="text-xs font-bold text-[#38BDF8]">Welcome Bonus Active</p>
-            <p className="text-xs text-slate-300 mt-1">
-              Register with your phone number &amp; password to unlock ৳188.00 simulated demo credits.
+          <div className="rounded-xl bg-[#F3F6FB] p-3.5 border border-slate-200">
+            <p className="text-xs font-bold text-[#E60012]">Welcome Bonus Active</p>
+            <p className="text-xs text-slate-600 mt-1">
+              Register with your phone number &amp; password to unlock first deposit bonus rewards.
             </p>
           </div>
-          <div className="rounded-xl bg-[#131E54] p-3.5 border border-[#1D2C73]">
-            <p className="text-xs font-bold text-white">VIP Monthly Settlement</p>
-            <p className="text-xs text-slate-300 mt-1">
-              VIP level rewards are settled at 2:00 am on the 1st of every month in demo mode.
+          <div className="rounded-xl bg-[#F3F6FB] p-3.5 border border-slate-200">
+            <p className="text-xs font-bold text-[#0B1F5C]">VIP Monthly Settlement</p>
+            <p className="text-xs text-slate-600 mt-1">
+              VIP level rewards are settled at 2:00 am on the 1st of every month.
             </p>
           </div>
         </div>
       </ModalSheet>
 
       {/* Download Sheet */}
-      <ModalSheet open={downloadOpen} onClose={() => setDownloadOpen(false)} title="LOTTERY7 Mobile Web App">
+      <ModalSheet open={downloadOpen} onClose={() => setDownloadOpen(false)} title="LOTTERY7 Mobile Web App" tone="light">
         <div className="space-y-3 text-center">
           <div className="mx-auto w-14 h-14 rounded-2xl coral-gradient flex items-center justify-center text-white shadow-md">
             <Download className="w-7 h-7" />
           </div>
-          <p className="text-sm font-bold text-white">Add LOTTERY7 to Desktop / Home</p>
-          <p className="text-xs text-slate-300">
-            Install LOTTERY7 for fast access to WinGo, K3, 5D Win, TRX Win, and Demo Wallet.
+          <p className="text-sm font-bold text-[#0B1F5C]">Add LOTTERY7 to Desktop / Home</p>
+          <p className="text-xs text-slate-600">
+            Install LOTTERY7 for fast access to WinGo, K3, 5D Win, TRX Win, and Wallet.
           </p>
           <button
             type="button"

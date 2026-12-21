@@ -10,14 +10,14 @@ export const AnnouncementTicker: React.FC<{ compact?: boolean }> = ({ compact = 
   return (
     <>
       <div
-        className={`flex items-center justify-between gap-2 rounded-full bg-[#1A2050] shadow-sm border border-[#2A3373]/80 ${
+        className={`flex items-center justify-between gap-2 rounded-full bg-white shadow-sm border border-slate-200 ${
           compact ? 'px-2.5 py-1.5' : 'px-3 py-2'
         }`}
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <Volume2 className="w-4 h-4 text-[#38BDF8] shrink-0" />
+          <Volume2 className="w-4 h-4 text-[#E60012] shrink-0" />
           <div className="overflow-hidden flex-1">
-            <div className="animate-ticker text-[12px] font-medium text-slate-200">
+            <div className="animate-ticker text-[12px] font-semibold text-[#0B1F5C]">
               <span className="pr-10">{siteSettings.announcementText}</span>
               <span className="pr-10">{siteSettings.announcementText}</span>
             </div>
@@ -36,9 +36,10 @@ export const AnnouncementTicker: React.FC<{ compact?: boolean }> = ({ compact = 
         open={open}
         onClose={() => setOpen(false)}
         title={siteSettings.announcementTitle || 'Platform Announcement'}
+        tone="light"
       >
-        <div className="space-y-3 text-sm text-slate-300 leading-relaxed">
-          <p className="font-semibold text-white">{siteSettings.siteName}</p>
+        <div className="space-y-3 text-sm text-slate-600 leading-relaxed">
+          <p className="font-bold text-[#0B1F5C]">{siteSettings.siteName}</p>
           <p>{siteSettings.announcementDetail || siteSettings.announcementText}</p>
           <button
             type="button"

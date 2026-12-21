@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Check, ShieldAlert, X } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
@@ -13,7 +13,6 @@ import {
 } from '../components/BrandIllustrations';
 import { ModalSheet } from '../components/ModalSheet';
 import { usePlatform } from '../context/PlatformContext';
-import { WinGoMode } from '../types/platform';
 
 const FIRST_DEPOSIT_TIERS = [
   { min: 1000, bonus: 50 },
@@ -33,16 +32,55 @@ type HomeCategory = 'all' | 'slots' | 'lottery' | 'sports' | 'casino' | 'crash';
 
 const HOME_BANNERS = [
   {
-    src: '/assets/banners/home_video_banner.png',
-    alt: 'L7 LOTTERY Make A Video Content And Get Exciting Rewards',
+    src: '/assets/aistudio/IMG_20261221_154613_354_e2a245d7.jpg',
+    alt: 'WinGo Bonus Consecutive 6 Wins Get 250',
+    to: '/wingo',
+  },
+  {
+    src: '/assets/aistudio/IMG_20261221_154612_840_ad9da0e2.jpg',
+    alt: '15% Loss Bonus',
     to: '/activity',
   },
   {
-    src: '/assets/aistudio/IMG-20261216-WA0024_4a6a2808.jpg',
-    alt: 'L7 LOTTERY Welcome Banner',
+    src: '/assets/aistudio/IMG_20261221_154612_843_937894e9.jpg',
+    alt: 'ADS Fund Invitation Bonus',
+    to: '/promotion',
+  },
+  {
+    src: '/assets/aistudio/IMG_20261221_154612_845_c7231704.jpg',
+    alt: 'Weekly Bonus Extra Daily Invitation Bonus',
+    to: '/promotion',
+  },
+  {
+    src: '/assets/aistudio/IMG_20261221_154612_982_7c46db2d.jpg',
+    alt: 'Active Downline Salary',
+    to: '/promotion',
+  },
+  {
+    src: '/assets/aistudio/IMG_20261221_154613_355_1625ab1d.jpg',
+    alt: 'Second Recharge Bonus',
+    to: '/deposit',
+  },
+  {
+    src: '/assets/aistudio/IMG_20261221_154613_299_c3a920ed.jpg',
+    alt: 'Weekly Bonus Invitation',
+    to: '/promotion',
+  },
+  {
+    src: '/assets/aistudio/IMG_20261221_154613_072_54a2b921.jpg',
+    alt: 'Invitation Bonus',
     to: '/promotion',
   },
 ];
+
+function isLegacyDefaultBanners(list: { src: string }[]): boolean {
+  if (list.length === 0) return true;
+  return list.every(
+    (b) =>
+      b.src.includes('/assets/banners/home_video_banner.png') ||
+      b.src.includes('IMG-20261216-WA0024_4a6a2808.jpg')
+  );
+}
 
 const L7_CRASH_ICON_URL = '/assets/aistudio/file_0000000081cc8208969eed376b703239_b36c89b1.png';
 
@@ -95,9 +133,12 @@ export const HomePage: React.FC = () => {
 
   const [activeCategory, setActiveCategory] = useState<HomeCategory>('all');
   const [bannerIndex, setBannerIndex] = useState(0);
+  const [slideDir, setSlideDir] = useState<'next' | 'prev'>('next');
   const [selectedGame, setSelectedGame] = useState<ExtraGameItem | null>(null);
   const [showBonusModal, setShowBonusModal] = useState(false);
   const [noRemindToday, setNoRemindToday] = useState(false);
+  const swipeStartXRef = useRef<number | null>(null);
+  const didSwipeRef = useRef(false);
 
   const dismissKey = user?.id ? `l7_first_dep_dismiss_${user.id}` : '';
   const totalDepositVal = Number(user?.totalDeposit ?? 0);
@@ -136,7 +177,17 @@ export const HomePage: React.FC = () => {
   };
 
   const liveBanners = siteSettings.banners.filter((b) => b.active && b.src);
-  const bannersToRender = liveBanners.length > 0 ? liveBanners : HOME_BANNERS;
+  const bannersToRender =
+    liveBanners.length > 0 && !isLegacyDefaultBanners(liveBanners)
+      ? liveBanners
+      : HOME_BANNERS;
+
+  const goToBanner = (nextIdx: number, dir: 'next' | 'prev') => {
+    const total = bannersToRender.length;
+    if (total === 0) return;
+    setSlideDir(dir);
+    setBannerIndex(((nextIdx % total) + total) % total);
+  };
 
   useEffect(() => {
     setBannerIndex((prev) => (prev >= bannersToRender.length ? 0 : prev));
@@ -145,12 +196,33 @@ export const HomePage: React.FC = () => {
   useEffect(() => {
     if (bannersToRender.length <= 1) return;
     const timer = window.setInterval(() => {
+      setSlideDir('next');
       setBannerIndex((prev) => (prev + 1) % bannersToRender.length);
-    }, 5500);
+    }, 3000);
     return () => window.clearInterval(timer);
-  }, [bannersToRender.length]);
+  }, [bannersToRender.length, bannerIndex]);
 
   const currentBanner = bannersToRender[bannerIndex % bannersToRender.length] || HOME_BANNERS[0];
+
+  const handleSwipeStart = (clientX: number) => {
+    swipeStartXRef.current = clientX;
+    didSwipeRef.current = false;
+  };
+
+  const handleSwipeEnd = (clientX: number) => {
+    const startX = swipeStartXRef.current;
+    swipeStartXRef.current = null;
+    if (startX === null || bannersToRender.length <= 1) return;
+    const delta = clientX - startX;
+    if (Math.abs(delta) >= 40) {
+      didSwipeRef.current = true;
+      if (delta < 0) {
+        goToBanner(bannerIndex + 1, 'next');
+      } else {
+        goToBanner(bannerIndex - 1, 'prev');
+      }
+    }
+  };
 
   const handleExtraGameClick = (game: ExtraGameItem) => {
     if (game.id === 'super-ace') {
@@ -164,11 +236,11 @@ export const HomePage: React.FC = () => {
     <section className="pt-1 space-y-2.5">
       <div className="flex items-center justify-between px-0.5">
         <div className="flex items-center gap-2">
-          <span className="w-1 h-4 rounded-full bg-[#38BDF8]" aria-hidden="true" />
-          <h2 className="text-base font-extrabold text-white">{title}</h2>
+          <span className="w-1.5 h-4 rounded-full bg-[#E60012]" aria-hidden="true" />
+          <h2 className="text-base font-extrabold text-[#061852]">{title}</h2>
         </div>
         {countLabel && (
-          <span className="rounded-md bg-[#0C1338] border border-[#1D2C73] px-2 py-0.5 text-[11px] font-bold text-slate-300">
+          <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-bold text-[#0B1F5C] shadow-xs">
             {countLabel}
           </span>
         )}
@@ -181,7 +253,7 @@ export const HomePage: React.FC = () => {
             type="button"
             onClick={() => handleExtraGameClick(game)}
             aria-label={game.title}
-            className="w-full rounded-xl overflow-hidden shadow-md active:scale-[0.97] transition-transform cursor-pointer bg-[#151B42]"
+            className="w-full rounded-xl overflow-hidden shadow-sm border border-slate-200/80 active:scale-[0.97] transition-transform cursor-pointer bg-white"
           >
             <img
               src={game.image}
@@ -197,41 +269,80 @@ export const HomePage: React.FC = () => {
 
   return (
     <AppShell hideTopActions>
-      <div className="px-2.5 pt-2.5 pb-6 space-y-3 bg-[#060A1F]">
-        {/* Top Hero Banner + Category Strip */}
-        <div className="space-y-2">
-          <div className="relative rounded-2xl overflow-hidden shadow-md border border-[#1D2C73] bg-[#080D29]">
+      <div className="px-2.5 pt-2.5 pb-6 space-y-3 bg-[#F3F6FB]">
+        {/* Top Hero Banner Carousel (8 Banners, 3s Auto-Slide + Hand Swipe) */}
+        <div className="space-y-2.5">
+          <div
+            className="relative rounded-2xl overflow-hidden shadow-md border border-slate-200 bg-[#061852] aspect-[16/9] touch-pan-y select-none"
+            onTouchStart={(e) => {
+              if (e.touches[0]) handleSwipeStart(e.touches[0].clientX);
+            }}
+            onTouchEnd={(e) => {
+              if (e.changedTouches[0]) handleSwipeEnd(e.changedTouches[0].clientX);
+            }}
+            onPointerDown={(e) => {
+              if (e.pointerType === 'mouse') handleSwipeStart(e.clientX);
+            }}
+            onPointerUp={(e) => {
+              if (e.pointerType === 'mouse') handleSwipeEnd(e.clientX);
+            }}
+            onPointerCancel={() => {
+              swipeStartXRef.current = null;
+            }}
+          >
             <button
               type="button"
-              onClick={() => navigate(currentBanner.to)}
-              className="w-full block cursor-pointer active:scale-[0.99] transition-transform"
+              onClick={() => {
+                if (didSwipeRef.current) {
+                  didSwipeRef.current = false;
+                  return;
+                }
+                navigate(currentBanner.to);
+              }}
+              aria-label={currentBanner.alt}
+              className="relative w-full h-full block cursor-pointer overflow-hidden"
             >
-              <img
-                src={currentBanner.src}
-                alt={currentBanner.alt}
-                referrerPolicy="no-referrer"
-                className="w-full h-auto block select-none"
-                draggable={false}
-              />
+              <div
+                key={`${bannerIndex}-${currentBanner.src}`}
+                className={`relative w-full h-full ${
+                  slideDir === 'next' ? 'animate-banner-next' : 'animate-banner-prev'
+                }`}
+              >
+                <img
+                  src={currentBanner.src}
+                  alt=""
+                  aria-hidden="true"
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  className="absolute inset-0 w-full h-full object-cover blur-md scale-110 opacity-45 pointer-events-none"
+                />
+                <img
+                  src={currentBanner.src}
+                  alt={currentBanner.alt}
+                  referrerPolicy="no-referrer"
+                  draggable={false}
+                  className="relative z-10 w-full h-full object-contain block pointer-events-none"
+                />
+              </div>
             </button>
 
-            <div className="absolute bottom-2 left-3 flex items-center gap-1.5">
+            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 rounded-full bg-[#061852]/55 backdrop-blur-xs px-2.5 py-1">
               {bannersToRender.map((b, idx) => (
                 <button
                   key={b.src + idx}
                   type="button"
-                  onClick={() => setBannerIndex(idx)}
+                  onClick={() => goToBanner(idx, idx >= bannerIndex ? 'next' : 'prev')}
                   aria-label={`Show banner ${idx + 1}`}
                   className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                    idx === bannerIndex ? 'w-4 bg-[#FFC815]' : 'w-1.5 bg-white/60'
+                    idx === bannerIndex ? 'w-4 bg-[#E60012]' : 'w-1.5 bg-white/75 hover:bg-white'
                   }`}
                 />
               ))}
             </div>
           </div>
 
-          {/* 6-Category Strip matched to Deep Royal Navy + Gold Theme */}
-          <div className="rounded-xl bg-[#0C1338] border border-[#1D2C73] px-1.5 py-1.5 grid grid-cols-6 gap-1 shadow-md">
+          {/* 6-Category Strip matched to White + Deep Navy + Red Theme */}
+          <div className="rounded-xl bg-white border border-slate-200 px-1.5 py-1.5 grid grid-cols-6 gap-1 shadow-sm">
             {CATEGORY_TABS.map((cat) => {
               const active = activeCategory === cat.id;
               return (
@@ -241,8 +352,8 @@ export const HomePage: React.FC = () => {
                   onClick={() => setActiveCategory(cat.id)}
                   className={`rounded-xl py-1.5 px-1 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
                     active
-                      ? 'bg-gradient-to-b from-[#FFD13B] to-[#F59E0B] text-slate-950 shadow-[0_2px_10px_rgba(255,200,21,0.35)]'
-                      : 'bg-transparent text-[#DCE7FF] hover:bg-white/5'
+                      ? 'bg-gradient-to-b from-[#FF1A2D] to-[#061852] text-white shadow-md'
+                      : 'bg-transparent text-[#0B1F5C] hover:bg-[#F3F6FB]'
                   }`}
                 >
                   <img
@@ -267,15 +378,15 @@ export const HomePage: React.FC = () => {
         {(activeCategory === 'all' || activeCategory === 'lottery') && (
           <section className="pt-0.5 space-y-2.5">
             <div className="flex items-center gap-2 px-0.5">
-              <span className="w-1 h-4 rounded-full bg-[#38BDF8]" aria-hidden="true" />
-              <h2 className="text-base font-extrabold text-white">Lottery</h2>
+              <span className="w-1.5 h-4 rounded-full bg-[#E60012]" aria-hidden="true" />
+              <h2 className="text-base font-extrabold text-[#061852]">Lottery</h2>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => navigate('/wingo')}
-                className="w-full rounded-2xl coral-banner-gradient border border-[#2E62D6]/50 px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+                className="w-full rounded-2xl coral-banner-gradient px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
               >
                 <div className="space-y-1">
                   <h3 className="text-lg font-extrabold text-white leading-tight">Win Go</h3>
@@ -291,7 +402,7 @@ export const HomePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/k3')}
-                className="w-full rounded-2xl coral-banner-gradient border border-[#2E62D6]/50 px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+                className="w-full rounded-2xl coral-banner-gradient px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
               >
                 <div className="space-y-1">
                   <h3 className="text-lg font-extrabold text-white leading-tight">K3</h3>
@@ -307,7 +418,7 @@ export const HomePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/5d')}
-                className="w-full rounded-2xl coral-banner-gradient border border-[#2E62D6]/50 px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+                className="w-full rounded-2xl coral-banner-gradient px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
               >
                 <div className="space-y-1">
                   <h3 className="text-lg font-extrabold text-white leading-tight">5D Win</h3>
@@ -323,7 +434,7 @@ export const HomePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/trx')}
-                className="w-full rounded-2xl coral-banner-gradient border border-[#2E62D6]/50 px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+                className="w-full rounded-2xl coral-banner-gradient px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
               >
                 <div className="space-y-1">
                   <h3 className="text-lg font-extrabold text-white leading-tight">TRX Win</h3>
@@ -356,10 +467,10 @@ export const HomePage: React.FC = () => {
           <section className="pt-1 space-y-2.5">
             <div className="flex items-center justify-between px-0.5">
               <div className="flex items-center gap-2">
-                <span className="w-1 h-4 rounded-full bg-[#22C55E]" aria-hidden="true" />
-                <h2 className="text-base font-extrabold text-white">Crash</h2>
+                <span className="w-1.5 h-4 rounded-full bg-[#061852]" aria-hidden="true" />
+                <h2 className="text-base font-extrabold text-[#061852]">Crash</h2>
               </div>
-              <span className="rounded-md bg-[#0C1338] border border-[#1D2C73] px-2 py-0.5 text-[11px] font-bold text-slate-300">
+              <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-bold text-[#0B1F5C] shadow-xs">
                 ALL 1
               </span>
             </div>
@@ -369,7 +480,7 @@ export const HomePage: React.FC = () => {
                 type="button"
                 onClick={() => navigate('/l7crash')}
                 aria-label="L7 Crash"
-                className="w-full rounded-xl overflow-hidden shadow-md active:scale-[0.97] transition-transform cursor-pointer bg-[#080D29] border border-[#22C55E]/35"
+                className="w-full rounded-xl overflow-hidden shadow-sm active:scale-[0.97] transition-transform cursor-pointer bg-white border border-slate-200"
               >
                 <img
                   src={L7_CRASH_ICON_URL}
@@ -410,24 +521,25 @@ export const HomePage: React.FC = () => {
         open={Boolean(selectedGame)}
         onClose={() => setSelectedGame(null)}
         title={selectedGame ? `${selectedGame.title} (${selectedGame.provider})` : 'Game Lobby'}
+        tone="light"
       >
         {selectedGame && (
-          <div className="space-y-4 text-xs text-slate-300">
-            <div className="rounded-xl bg-[#0C1338] border border-[#1D2C73] p-3.5 flex items-center gap-3">
+          <div className="space-y-4 text-xs text-slate-600">
+            <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3.5 flex items-center gap-3">
               <img
                 src={selectedGame.image}
                 alt={selectedGame.title}
                 className="w-12 h-16 rounded-lg object-cover shrink-0 shadow-xs"
               />
               <div>
-                <div className="text-sm font-extrabold text-white">{selectedGame.title}</div>
-                <div className="text-slate-300 mt-0.5">{selectedGame.subtitle}</div>
+                <div className="text-sm font-extrabold text-[#061852]">{selectedGame.title}</div>
+                <div className="text-slate-600 mt-0.5">{selectedGame.subtitle}</div>
               </div>
             </div>
 
             {!hasDeposited ? (
-              <div className="rounded-xl bg-amber-500/10 border border-amber-400/40 p-3 flex items-start gap-2 text-amber-200">
-                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+              <div className="rounded-xl bg-amber-50 border border-amber-300 p-3 flex items-start gap-2 text-amber-800">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
                 <span>Please make a deposit first before entering live betting tables.</span>
               </div>
             ) : null}
@@ -439,7 +551,7 @@ export const HomePage: React.FC = () => {
                   setSelectedGame(null);
                   navigate('/deposit');
                 }}
-                className="py-2.5 rounded-full border border-[#38BDF8]/60 text-[#60C5FF] font-bold cursor-pointer"
+                className="py-2.5 rounded-full border border-[#061852] text-[#061852] font-bold cursor-pointer hover:bg-slate-50"
               >
                 Deposit
               </button>

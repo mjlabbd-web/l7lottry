@@ -98,7 +98,7 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
   if (activeTab === 'history') {
     return (
       <div className="space-y-3">
-        <div className="rounded-2xl bg-[#0C1338] overflow-hidden shadow-md border border-[#1D2C73]">
+        <div className="rounded-2xl bg-white overflow-hidden shadow-sm border border-slate-200">
           <div className="coral-gradient grid grid-cols-12 px-3 py-3 text-white text-xs font-bold">
             <div className="col-span-5">Period</div>
             <div className="col-span-2 text-center">Number</div>
@@ -106,13 +106,13 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
             <div className="col-span-2 text-center">Color</div>
           </div>
 
-          <div className="divide-y divide-white/10">
+          <div className="divide-y divide-slate-100">
             {pagedHistory.map((row) => (
               <div
                 key={row.period}
-                className="grid grid-cols-12 items-center px-3 py-2.5 text-xs hover:bg-white/5"
+                className="grid grid-cols-12 items-center px-3 py-2.5 text-xs hover:bg-slate-50"
               >
-                <div className="col-span-5 font-mono-num text-slate-200 font-medium truncate pr-1">
+                <div className="col-span-5 font-mono-num text-[#061852] font-medium truncate pr-1">
                   {row.period}
                 </div>
                 <div className="col-span-2 flex justify-center">
@@ -124,7 +124,7 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
                     {row.number}
                   </span>
                 </div>
-                <div className="col-span-3 text-center font-medium text-slate-200">
+                <div className="col-span-3 text-center font-semibold text-[#061852]">
                   {row.size}
                 </div>
                 <div className="col-span-2 flex items-center justify-center gap-1.5">
@@ -147,7 +147,7 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
         </div>
 
         {/* Pagination Card */}
-        <div className="rounded-2xl bg-[#0C1338] py-3 px-4 shadow-sm border border-[#1D2C73] flex items-center justify-center gap-6">
+        <div className="rounded-2xl bg-white py-3 px-4 shadow-sm border border-slate-200 flex items-center justify-center gap-6">
           <button
             type="button"
             disabled={safePage <= 1}
@@ -155,14 +155,14 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
             aria-label="Previous page"
             className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
               safePage <= 1
-                ? 'bg-[#080D29] text-slate-500 cursor-not-allowed'
-                : 'coral-gradient text-white shadow-xs'
+                ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                : 'l7-cta-gradient text-white shadow-xs'
             }`}
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
 
-          <span className="text-xs font-semibold text-slate-200 font-mono-num">
+          <span className="text-xs font-semibold text-[#061852] font-mono-num">
             {safePage}/{totalPages}
           </span>
 
@@ -173,8 +173,8 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
             aria-label="Next page"
             className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
               safePage >= totalPages
-                ? 'bg-[#080D29] text-slate-500 cursor-not-allowed'
-                : 'coral-gradient text-white shadow-xs'
+                ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                : 'l7-cta-gradient text-white shadow-xs'
             }`}
           >
             <ChevronRight className="w-4 h-4" />
@@ -196,7 +196,7 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
       .join(' ');
 
     return (
-      <div className="rounded-2xl bg-[#0C1338] overflow-hidden shadow-md border border-[#1D2C73]">
+      <div className="rounded-2xl bg-white overflow-hidden shadow-sm border border-slate-200">
         {/* Header */}
         <div className="coral-gradient grid grid-cols-12 px-3 py-3 text-white text-xs font-bold">
           <div className="col-span-5">Period</div>
@@ -204,19 +204,19 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
         </div>
 
         {/* Statistic (last 100 Periods) */}
-        <div className="px-3 py-3 border-b border-white/10 space-y-2 text-[11px]">
+        <div className="px-3 py-3 border-b border-slate-100 space-y-2 text-[11px]">
           <div className="grid grid-cols-12 items-center">
-            <div className="col-span-5 font-semibold text-white">Statistic</div>
-            <div className="col-span-7 text-[#9BA8D6] font-medium">(last {history.length} Periods)</div>
+            <div className="col-span-5 font-semibold text-[#061852]">Statistic</div>
+            <div className="col-span-7 text-slate-500 font-medium">(last {history.length} Periods)</div>
           </div>
 
           <div className="grid grid-cols-12 items-center">
-            <div className="col-span-5 text-slate-200 font-medium">Winning Numbers</div>
+            <div className="col-span-5 text-[#061852] font-medium">Winning Numbers</div>
             <div className="col-span-7 grid grid-cols-10 gap-0.5 justify-items-center">
               {digitStats.map((st) => (
                 <span
                   key={st.d}
-                  className="w-5 h-5 rounded-full border border-[#38BDF8] text-[#38BDF8] font-bold font-mono-num text-[10px] flex items-center justify-center"
+                  className="w-5 h-5 rounded-full border border-[#E60012] text-[#E60012] font-bold font-mono-num text-[10px] flex items-center justify-center"
                 >
                   {st.d}
                 </span>
@@ -224,8 +224,8 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-12 items-center text-[#9BA8D6]">
-            <div className="col-span-5 text-slate-200 font-medium">Missing</div>
+          <div className="grid grid-cols-12 items-center text-slate-500">
+            <div className="col-span-5 text-[#061852] font-medium">Missing</div>
             <div className="col-span-7 grid grid-cols-10 gap-0.5 text-center font-mono-num">
               {digitStats.map((st) => (
                 <span key={st.d}>{st.missing}</span>
@@ -233,8 +233,8 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-12 items-center text-[#9BA8D6]">
-            <div className="col-span-5 text-slate-200 font-medium">Avg missing</div>
+          <div className="grid grid-cols-12 items-center text-slate-500">
+            <div className="col-span-5 text-[#061852] font-medium">Avg missing</div>
             <div className="col-span-7 grid grid-cols-10 gap-0.5 text-center font-mono-num">
               {digitStats.map((st) => (
                 <span key={st.d}>{st.avgMissing}</span>
@@ -242,8 +242,8 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-12 items-center text-[#9BA8D6]">
-            <div className="col-span-5 text-slate-200 font-medium">Frequency</div>
+          <div className="grid grid-cols-12 items-center text-slate-500">
+            <div className="col-span-5 text-[#061852] font-medium">Frequency</div>
             <div className="col-span-7 grid grid-cols-10 gap-0.5 text-center font-mono-num">
               {digitStats.map((st) => (
                 <span key={st.d}>{st.freq}</span>
@@ -251,8 +251,8 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-12 items-center text-[#9BA8D6]">
-            <div className="col-span-5 text-slate-200 font-medium">Max consecutive</div>
+          <div className="grid grid-cols-12 items-center text-slate-500">
+            <div className="col-span-5 text-[#061852] font-medium">Max consecutive</div>
             <div className="col-span-7 grid grid-cols-10 gap-0.5 text-center font-mono-num">
               {digitStats.map((st) => (
                 <span key={st.d}>{st.maxConsec}</span>
@@ -262,14 +262,14 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
         </div>
 
         {/* Trend Rows with SVG Polyline */}
-        <div className="divide-y divide-white/10 relative">
+        <div className="divide-y divide-slate-100 relative">
           {chartRows.map((row, idx) => (
             <div
               key={row.period}
               className="grid grid-cols-12 items-center px-3 relative"
               style={{ height: `${rowHeight}px` }}
             >
-              <div className="col-span-4 text-[11px] font-mono-num text-slate-200 truncate pr-1">
+              <div className="col-span-4 text-[11px] font-mono-num text-[#061852] truncate pr-1">
                 {row.period}
               </div>
 
@@ -284,7 +284,7 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
                   >
                     <polyline
                       fill="none"
-                      stroke="#38BDF8"
+                      stroke="#E60012"
                       strokeWidth="2.5"
                       points={polyPoints}
                     />
@@ -299,7 +299,7 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
                         className={`w-[18px] h-[18px] rounded-full flex items-center justify-center text-[10px] font-bold font-mono-num ${
                           hit
                             ? `${getChartDotBg(digit)} shadow-xs`
-                            : 'border border-[#2A3B8F] text-[#9BA8D6] bg-[#080D29]'
+                            : 'border border-slate-300 text-slate-400 bg-slate-50'
                         }`}
                       >
                         {digit}
@@ -337,19 +337,19 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
 
   return (
     <div className="space-y-3">
-      <div className="rounded-2xl bg-[#0C1338] shadow-md border border-[#1D2C73] overflow-hidden">
+      <div className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
         {/* Top-right Detail > pill button */}
         <div className="px-3.5 pt-3 pb-1 flex items-center justify-between">
-          <span className="text-xs font-bold text-[#9BA8D6]">
+          <span className="text-xs font-bold text-[#061852]">
             My Trades ({allMyBets.length})
           </span>
           <button
             type="button"
             onClick={() => setDetailOpen(true)}
-            className="inline-flex items-center gap-1 rounded-full border border-[#F5A623] px-3 py-1 text-[11px] font-semibold text-[#F5A623] hover:bg-amber-500/10 active:scale-95 transition-all cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-full border border-[#E60012] px-3 py-1 text-[11px] font-semibold text-[#E60012] hover:bg-rose-50 active:scale-95 transition-all cursor-pointer"
           >
             <span>Detail</span>
-            <span className="w-3.5 h-3.5 rounded-full border border-[#F5A623] flex items-center justify-center">
+            <span className="w-3.5 h-3.5 rounded-full border border-[#E60012] flex items-center justify-center">
               <ChevronRight className="w-2.5 h-2.5" />
             </span>
           </button>
@@ -358,13 +358,13 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
         {/* Pending + Win / Lose History Rows or Clean Empty State */}
         {pagedMyHistory.length === 0 ? (
           <div className="px-4 py-10 text-center space-y-1.5">
-            <div className="text-sm font-bold text-white">No Trades Yet</div>
-            <p className="text-xs text-[#9BA8D6]">
+            <div className="text-sm font-bold text-[#061852]">No Trades Yet</div>
+            <p className="text-xs text-slate-500">
               Place a bet on Big, Small, Color or Number to track your live trade and result here.
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-white/10">
+          <div className="divide-y divide-slate-100">
             {pagedMyHistory.map((item) => {
               const isWin = item.status === 'Won';
               const isLost = item.status === 'Lost';
@@ -393,14 +393,14 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
                       </span>
 
                       <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 text-[13px] font-semibold text-white font-mono-num">
+                        <div className="flex items-center gap-1.5 text-[13px] font-semibold text-[#061852] font-mono-num">
                           <span className="truncate">{item.period}</span>
-                          <span className="text-[9px] text-[#9BA8D6]">▾</span>
+                          <span className="text-[9px] text-slate-400">▾</span>
                         </div>
-                        <div className="text-[11px] font-semibold text-[#60C5FF] mt-0.5">
+                        <div className="text-[11px] font-semibold text-[#061852]/80 mt-0.5">
                           {item.selection} · Bet ৳{item.amount.toFixed(2)} (X{item.multiplier})
                         </div>
-                        <div className="text-[10.5px] text-[#8B97C6] font-mono-num">
+                        <div className="text-[10.5px] text-slate-500 font-mono-num">
                           {item.timestamp || 'Just now'}
                         </div>
                       </div>
@@ -410,10 +410,10 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
                       <span
                         className={`min-w-[74px] text-center rounded-md border px-2.5 py-0.5 text-[11px] font-semibold leading-tight ${
                           isWin
-                            ? 'border-[#25C16F] text-[#25C16F] bg-emerald-500/10'
+                            ? 'border-emerald-200 text-emerald-700 bg-emerald-50'
                             : isLost
-                            ? 'border-[#F65347] text-[#F65347] bg-rose-500/10'
-                            : 'border-[#FFD13B] text-[#FFD13B] bg-amber-400/10 animate-pulse'
+                            ? 'border-rose-200 text-rose-700 bg-rose-50'
+                            : 'border-amber-200 text-amber-700 bg-amber-50 animate-pulse'
                         }`}
                       >
                         {isWin ? 'Win' : isLost ? 'Lose' : 'Pending'}
@@ -421,10 +421,10 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
                       <span
                         className={`text-[12.5px] font-semibold font-mono-num mt-1 ${
                           isWin
-                            ? 'text-[#25C16F]'
+                            ? 'text-[#059669]'
                             : isLost
-                            ? 'text-[#F65347]'
-                            : 'text-[#FFD13B]'
+                            ? 'text-[#E60012]'
+                            : 'text-[#D97706]'
                         }`}
                       >
                         {isWin
@@ -437,20 +437,20 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
                   </button>
 
                   {isExpanded && (
-                    <div className="mt-2.5 rounded-xl bg-[#080D29] border border-[#1D2C73] px-3 py-2 text-[11px] text-[#9BA8D6] space-y-1">
+                    <div className="mt-2.5 rounded-xl bg-[#F3F6FB] border border-slate-200 px-3 py-2 text-[11px] text-slate-500 space-y-1">
                       <div className="flex justify-between">
                         <span>Order Number</span>
-                        <span className="font-mono-num font-bold text-white">{item.id}</span>
+                        <span className="font-mono-num font-bold text-[#061852]">{item.id}</span>
                       </div>
                       <div className="flex justify-between">
                         <span>Select</span>
-                        <span className="font-bold text-white">
+                        <span className="font-bold text-[#061852]">
                           {item.selection} (X{item.multiplier})
                         </span>
                       </div>
                       <div className="flex justify-between">
                         <span>Purchase Amount</span>
-                        <span className="font-mono-num font-bold text-white">
+                        <span className="font-mono-num font-bold text-[#061852]">
                           ৳{item.amount.toFixed(2)}
                         </span>
                       </div>
@@ -458,7 +458,7 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
                         <span>Status</span>
                         <span
                           className={`font-bold ${
-                            isWin ? 'text-[#25C16F]' : isLost ? 'text-[#F65347]' : 'text-[#FFD13B]'
+                            isWin ? 'text-[#059669]' : isLost ? 'text-[#E60012]' : 'text-[#D97706]'
                           }`}
                         >
                           {isWin ? 'Win' : isLost ? 'Lose' : 'Waiting for 30s Draw'}
@@ -475,7 +475,7 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
 
       {/* Pagination Card */}
       {allMyBets.length > 0 && (
-        <div className="rounded-2xl bg-[#0C1338] py-3 px-4 shadow-sm border border-[#1D2C73] flex items-center justify-center gap-6">
+        <div className="rounded-2xl bg-white py-3 px-4 shadow-sm border border-slate-200 flex items-center justify-center gap-6">
           <button
             type="button"
             disabled={safeMyPage <= 1}
@@ -483,14 +483,14 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
             aria-label="Previous history page"
             className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
               safeMyPage <= 1
-                ? 'bg-[#080D29] text-slate-500 cursor-not-allowed'
-                : 'coral-gradient text-white shadow-xs'
+                ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                : 'l7-cta-gradient text-white shadow-xs'
             }`}
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
 
-          <span className="text-xs font-semibold text-slate-200 font-mono-num">
+          <span className="text-xs font-semibold text-[#061852] font-mono-num">
             {safeMyPage}/{myTotalPages}
           </span>
 
@@ -501,8 +501,8 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
             aria-label="Next history page"
             className={`w-9 h-9 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
               safeMyPage >= myTotalPages
-                ? 'bg-[#080D29] text-slate-500 cursor-not-allowed'
-                : 'coral-gradient text-white shadow-xs'
+                ? 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                : 'l7-cta-gradient text-white shadow-xs'
             }`}
           >
             <ChevronRight className="w-4 h-4" />
@@ -515,23 +515,24 @@ export const WinGoBottomTabs: React.FC<WinGoBottomTabsProps> = ({
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
         title="My Win & Lose History Detail"
+        tone="light"
       >
         <div className="space-y-3 text-xs">
           <div className="grid grid-cols-2 gap-2.5">
-            <div className="rounded-xl bg-emerald-950/60 border border-emerald-500/40 p-3 text-center">
-              <div className="text-emerald-300 font-semibold">Total Wins ({totalWins})</div>
-              <div className="text-base font-extrabold text-[#25C16F] font-mono-num mt-0.5">
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-center">
+              <div className="text-emerald-700 font-semibold">Total Wins ({totalWins})</div>
+              <div className="text-base font-extrabold text-[#059669] font-mono-num mt-0.5">
                 +৳{totalWonSum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
             </div>
-            <div className="rounded-xl bg-rose-950/60 border border-rose-500/40 p-3 text-center">
-              <div className="text-rose-300 font-semibold">Total Losses ({totalLosses})</div>
-              <div className="text-base font-extrabold text-[#F65347] font-mono-num mt-0.5">
+            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-center">
+              <div className="text-rose-700 font-semibold">Total Losses ({totalLosses})</div>
+              <div className="text-base font-extrabold text-[#E60012] font-mono-num mt-0.5">
                 -৳{totalLossSum.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </div>
             </div>
           </div>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-500">
             Tap any entry in My History to view the period ID, selected side, multiplier, and order
             details.
           </p>

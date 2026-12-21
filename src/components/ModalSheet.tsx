@@ -6,10 +6,19 @@ interface ModalSheetProps {
   onClose: () => void;
   title: string;
   children: React.ReactNode;
+  tone?: 'dark' | 'light';
 }
 
-export const ModalSheet: React.FC<ModalSheetProps> = ({ open, onClose, title, children }) => {
+export const ModalSheet: React.FC<ModalSheetProps> = ({
+  open,
+  onClose,
+  title,
+  children,
+  tone = 'dark',
+}) => {
   if (!open) return null;
+
+  const isLight = tone === 'light';
 
   return (
     <div
@@ -17,7 +26,11 @@ export const ModalSheet: React.FC<ModalSheetProps> = ({ open, onClose, title, ch
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-md bg-[#161C45] text-slate-100 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-[#2C3780]/70 overflow-hidden animate-in fade-in duration-150"
+        className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl border overflow-hidden animate-in fade-in duration-150 ${
+          isLight
+            ? 'bg-white text-[#0B1F5C] border-slate-200'
+            : 'bg-[#161C45] text-slate-100 border-[#2C3780]/70'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-3.5 coral-gradient text-white">

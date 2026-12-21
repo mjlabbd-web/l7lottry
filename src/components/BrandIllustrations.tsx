@@ -131,7 +131,7 @@ export const AnimeAvatar: React.FC<{ size?: 'md' | 'lg' }> = ({ size = 'md' }) =
   const dim = size === 'lg' ? 'w-[66px] h-[66px]' : 'w-14 h-14';
   return (
     <div
-      className={`${dim} rounded-full overflow-hidden border-2 border-white/85 shadow-md bg-[#0C1338] shrink-0`}
+      className={`${dim} rounded-full overflow-hidden border-2 border-white/85 shadow-md bg-[#061852] shrink-0`}
     >
       <img
         src="/assets/icons/acc_avatar.png"

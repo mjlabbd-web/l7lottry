@@ -72,15 +72,57 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
   banners: [
     {
       id: 'banner-1',
-      src: '/assets/banners/home_video_banner.png',
-      alt: 'L7 LOTTERY Make A Video Content And Get Exciting Rewards',
-      to: '/activity',
+      src: '/assets/aistudio/IMG_20261221_154613_354_e2a245d7.jpg',
+      alt: 'WinGo Bonus Consecutive 6 Wins Get 250',
+      to: '/wingo',
       active: true,
     },
     {
       id: 'banner-2',
-      src: '/assets/aistudio/IMG-20261216-WA0024_4a6a2808.jpg',
-      alt: 'L7 LOTTERY Welcome Banner',
+      src: '/assets/aistudio/IMG_20261221_154612_840_ad9da0e2.jpg',
+      alt: '15% Loss Bonus',
+      to: '/activity',
+      active: true,
+    },
+    {
+      id: 'banner-3',
+      src: '/assets/aistudio/IMG_20261221_154612_843_937894e9.jpg',
+      alt: 'ADS Fund Invitation Bonus',
+      to: '/promotion',
+      active: true,
+    },
+    {
+      id: 'banner-4',
+      src: '/assets/aistudio/IMG_20261221_154612_845_c7231704.jpg',
+      alt: 'Weekly Bonus Extra Daily Invitation Bonus',
+      to: '/promotion',
+      active: true,
+    },
+    {
+      id: 'banner-5',
+      src: '/assets/aistudio/IMG_20261221_154612_982_7c46db2d.jpg',
+      alt: 'Active Downline Salary',
+      to: '/promotion',
+      active: true,
+    },
+    {
+      id: 'banner-6',
+      src: '/assets/aistudio/IMG_20261221_154613_355_1625ab1d.jpg',
+      alt: 'Second Recharge Bonus',
+      to: '/deposit',
+      active: true,
+    },
+    {
+      id: 'banner-7',
+      src: '/assets/aistudio/IMG_20261221_154613_299_c3a920ed.jpg',
+      alt: 'Weekly Bonus Invitation',
+      to: '/promotion',
+      active: true,
+    },
+    {
+      id: 'banner-8',
+      src: '/assets/aistudio/IMG_20261221_154613_072_54a2b921.jpg',
+      alt: 'Invitation Bonus',
       to: '/promotion',
       active: true,
     },
@@ -447,7 +489,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [applyPublicPayload, refreshSessionUser]);
 
-  // Real-time Server-Sent Events stream + optional direct Supabase Realtime
+  const activeUserId = user?.id || null;
+
+  // Real-time Server-Sent Events stream (reconnects when user signs in/out so cookies bind immediately)
   useEffect(() => {
     let es: EventSource | null = null;
     try {
@@ -495,6 +539,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // ignore SSE setup errors
     }
 
+    return () => {
+      if (es) es.close();
+    };
+  }, [activeUserId, applyPublicPayload, applyServerUserSnapshot, showToast]);
+
+  // Optional direct Supabase Realtime + user session polling + 5-min away guard
+  useEffect(() => {
     let supaCleanup: (() => void) | null = null;
     (async () => {
       try {
@@ -570,7 +621,6 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     window.addEventListener('keydown', handleUserActivity, { passive: true });
 
     return () => {
-      if (es) es.close();
       if (supaCleanup) supaCleanup();
       window.clearInterval(userPoll);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -580,7 +630,6 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [
     applyPublicPayload,
-    applyServerUserSnapshot,
     clearUserLocalSession,
     isAwayExpired,
     markUserActive,
@@ -1659,8 +1708,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Global background WinGo + K3 + 5D + TrxWinGo settlement watcher (settles even after user clicks Back!)
   const settlingPeriodsRef = React.useRef<Set<string>>(new Set());
+  const notifiedPeriodsRef = React.useRef<Set<string>>(new Set());
   useEffect(() => {
+    const isAdminRoute = () =>
+      window.location.hash.startsWith('#/admin') ||
+      window.location.pathname.startsWith('/admin');
+
     const id = window.setInterval(() => {
+      if (isAdminRoute()) return;
       const pending = betsRef.current.filter((b) => b.status === 'Pending');
       if (pending.length === 0) return;
 
@@ -1673,16 +1728,26 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const currentPeriod = getLotteryPeriodId(gameId, lotMode);
           if (bet.period >= currentPeriod) continue;
           const key = `${gameId}:${lotMode}:${bet.period}`;
-          if (seen.has(key) || settlingPeriodsRef.current.has(key)) continue;
+          if (
+            seen.has(key) ||
+            settlingPeriodsRef.current.has(key) ||
+            notifiedPeriodsRef.current.has(key)
+          ) {
+            continue;
+          }
           seen.add(key);
           settlingPeriodsRef.current.add(key);
 
+          let retryAllowed = false;
           void apiRequest<{ result?: LotteryDrawResult }>(
             `/api/lottery/result?game=${encodeURIComponent(gameId)}&mode=${encodeURIComponent(lotMode)}&period=${encodeURIComponent(bet.period)}`,
             { authScope: 'none' }
           )
             .then((res) => {
-              if (!res.ok || !res.result) return;
+              if (!res.ok || !res.result) {
+                retryAllowed = true;
+                return;
+              }
               const result = res.result;
               let totalFee = 0;
               const settled = settleBetsForPeriod(bet.period, (b) => {
@@ -1691,20 +1756,34 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 totalFee += evalRes.fee;
                 return evalRes.payout;
               });
-              if (settled.hadBets) {
-                if (settled.won) {
-                  showToast(
-                    `${gameId.toUpperCase()} ${lotMode} — Won +${formatUsdFromBdt(settled.totalPayout)} (2% fee -৳${totalFee.toFixed(2)})!`,
-                    'success'
-                  );
-                } else {
-                  showToast(`${gameId.toUpperCase()} ${lotMode} — Result settled.`, 'info');
+              if (settled.hadBets && !notifiedPeriodsRef.current.has(key)) {
+                notifiedPeriodsRef.current.add(key);
+                if (!isAdminRoute()) {
+                  if (settled.won) {
+                    showToast(
+                      `${gameId.toUpperCase()} ${lotMode} — Won +${formatUsdFromBdt(settled.totalPayout)} (2% fee -৳${totalFee.toFixed(2)})!`,
+                      'success'
+                    );
+                  } else {
+                    showToast(`${gameId.toUpperCase()} ${lotMode} — Result settled.`, 'info');
+                  }
                 }
                 void refreshSessionUser();
+              } else {
+                notifiedPeriodsRef.current.add(key);
               }
             })
+            .catch(() => {
+              retryAllowed = true;
+            })
             .finally(() => {
-              settlingPeriodsRef.current.delete(key);
+              if (retryAllowed) {
+                window.setTimeout(() => {
+                  settlingPeriodsRef.current.delete(key);
+                }, 4000);
+              } else {
+                settlingPeriodsRef.current.delete(key);
+              }
             });
           continue;
         }
@@ -1713,16 +1792,26 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const currentPeriod = getPeriodId(winMode);
         if (bet.period >= currentPeriod) continue;
         const key = `${winMode}:${bet.period}`;
-        if (seen.has(key) || settlingPeriodsRef.current.has(key)) continue;
+        if (
+          seen.has(key) ||
+          settlingPeriodsRef.current.has(key) ||
+          notifiedPeriodsRef.current.has(key)
+        ) {
+          continue;
+        }
         seen.add(key);
         settlingPeriodsRef.current.add(key);
 
+        let retryAllowed = false;
         void apiRequest<{ result?: WinGoResult }>(
           `/api/wingo/result?mode=${encodeURIComponent(winMode)}&period=${encodeURIComponent(bet.period)}`,
           { authScope: 'none' }
         )
           .then((res) => {
-            if (!res.ok || !res.result) return;
+            if (!res.ok || !res.result) {
+              retryAllowed = true;
+              return;
+            }
             const result = res.result;
             let totalFee = 0;
             const settled = settleBetsForPeriod(bet.period, (b) => {
@@ -1731,24 +1820,38 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               totalFee += calculateWinGoWinFee(b.amount, mult);
               return calculateWinGoNetPayout(b.amount, mult);
             });
-            if (settled.hadBets) {
-              if (settled.won) {
-                const feeNote = totalFee > 0 ? ` (2% fee -৳${totalFee.toFixed(2)})` : '';
-                showToast(
-                  `WinGo ${winMode} #${result.number} (${result.size}) — Won +৳${settled.totalPayout.toFixed(2)}${feeNote}!`,
-                  'success'
-                );
-              } else {
-                showToast(
-                  `WinGo ${winMode} #${result.number} (${result.size}) — Result settled.`,
-                  'info'
-                );
+            if (settled.hadBets && !notifiedPeriodsRef.current.has(key)) {
+              notifiedPeriodsRef.current.add(key);
+              if (!isAdminRoute()) {
+                if (settled.won) {
+                  const feeNote = totalFee > 0 ? ` (2% fee -৳${totalFee.toFixed(2)})` : '';
+                  showToast(
+                    `WinGo ${winMode} #${result.number} (${result.size}) — Won +৳${settled.totalPayout.toFixed(2)}${feeNote}!`,
+                    'success'
+                  );
+                } else {
+                  showToast(
+                    `WinGo ${winMode} #${result.number} (${result.size}) — Result settled.`,
+                    'info'
+                  );
+                }
               }
               void refreshSessionUser();
+            } else {
+              notifiedPeriodsRef.current.add(key);
             }
           })
+          .catch(() => {
+            retryAllowed = true;
+          })
           .finally(() => {
-            settlingPeriodsRef.current.delete(key);
+            if (retryAllowed) {
+              window.setTimeout(() => {
+                settlingPeriodsRef.current.delete(key);
+              }, 4000);
+            } else {
+              settlingPeriodsRef.current.delete(key);
+            }
           });
       }
     }, 1000);
