@@ -72,6 +72,12 @@ export const K3Page: React.FC = () => {
     [bets]
   );
 
+  const lastSeenK3ByPeriodRef = useRef<Map<string, typeof myK3Bets>>(new Map());
+  useEffect(() => {
+    const active = myK3Bets.filter((b) => b.period === periodId && b.status === 'Pending');
+    if (active.length > 0) lastSeenK3ByPeriodRef.current.set(periodId, active);
+  }, [myK3Bets, periodId]);
+
   useEffect(() => {
     const pid = getLotteryPeriodId('k3', mode);
     setPeriodId(pid);
@@ -80,6 +86,85 @@ export const K3Page: React.FC = () => {
   }, [mode]);
 
   useEffect(() => {
+    let active = true;
+    const fetchAndSettle = (finishedPeriod: string, attempt: number) => {
+      void apiRequest<{ result?: K3DrawResult }>(
+        `/api/lottery/result?game=k3&mode=${encodeURIComponent(mode)}&period=${encodeURIComponent(finishedPeriod)}`,
+        { authScope: 'none' }
+      )
+        .then((res) => {
+          if (!active) return;
+          if (!res.ok || !res.result || res.result.game !== 'k3') {
+            if (attempt < 2) {
+              window.setTimeout(() => fetchAndSettle(finishedPeriod, attempt + 1), 1200);
+            } else {
+              const fallback = createInitialLotteryHistory('k3', mode)[0];
+              setHistoryByMode((prev) => ({
+                ...prev,
+                [mode]: [{ ...fallback, period: finishedPeriod }, ...prev[mode].filter((r) => r.period !== finishedPeriod)].slice(0, 30),
+              }));
+              void refreshSessionUser();
+            }
+            return;
+          }
+          const normalized: K3DrawResult = { ...res.result, period: finishedPeriod };
+          setHistoryByMode((prev) => ({
+            ...prev,
+            [mode]: [normalized, ...prev[mode].filter((r) => r.period !== finishedPeriod)].slice(0, 30),
+          }));
+
+          let totalFee = 0;
+          const settlement = settleBetsForPeriod(
+            finishedPeriod,
+            (bet) => {
+              const evalRes = evaluateLotterySelectionPayout(bet.selection, bet.amount, normalized);
+              totalFee += evalRes.fee;
+              return evalRes.payout;
+            },
+            (bet) => bet.selection.startsWith('K3:')
+          );
+          if (settlement.hadBets) {
+            lastSeenK3ByPeriodRef.current.delete(finishedPeriod);
+            setResultModal({
+              open: true,
+              won: settlement.won,
+              payout: settlement.totalPayout,
+              fee: Number(totalFee.toFixed(2)),
+              result: normalized,
+            });
+            void refreshSessionUser();
+          } else {
+            const cached = lastSeenK3ByPeriodRef.current.get(finishedPeriod);
+            if (cached && cached.length > 0) {
+              lastSeenK3ByPeriodRef.current.delete(finishedPeriod);
+              let payoutSum = 0;
+              let feeSum = 0;
+              for (const b of cached) {
+                const ev = evaluateLotterySelectionPayout(b.selection, b.amount, normalized);
+                payoutSum += ev.payout;
+                feeSum += ev.fee;
+              }
+              setResultModal({
+                open: true,
+                won: payoutSum > 0,
+                payout: Number(payoutSum.toFixed(2)),
+                fee: Number(feeSum.toFixed(2)),
+                result: normalized,
+              });
+              void refreshSessionUser();
+            }
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          if (attempt < 2) {
+            window.setTimeout(() => fetchAndSettle(finishedPeriod, attempt + 1), 1200);
+          } else {
+            void refreshSessionUser();
+          }
+        });
+    };
+
     const timer = window.setInterval(() => {
       const nextRem = getLotteryRemainingSeconds(mode);
       const nextPeriod = getLotteryPeriodId('k3', mode);
@@ -91,42 +176,13 @@ export const K3Page: React.FC = () => {
         setPeriodId(nextPeriod);
         setRolling(true);
         window.setTimeout(() => setRolling(false), 1200);
-
-        void apiRequest<{ result?: K3DrawResult }>(
-          `/api/lottery/result?game=k3&mode=${encodeURIComponent(mode)}&period=${encodeURIComponent(finishedPeriod)}`,
-          { authScope: 'none' }
-        ).then((res) => {
-          const result: K3DrawResult =
-            res.ok && res.result && res.result.game === 'k3'
-              ? res.result
-              : createInitialLotteryHistory('k3', mode)[0];
-          const normalized: K3DrawResult = { ...result, period: finishedPeriod };
-          setHistoryByMode((prev) => ({
-            ...prev,
-            [mode]: [normalized, ...prev[mode].filter((r) => r.period !== finishedPeriod)].slice(0, 30),
-          }));
-
-          let totalFee = 0;
-          const settlement = settleBetsForPeriod(finishedPeriod, (bet) => {
-            if (!bet.selection.startsWith('K3:')) return 0;
-            const evalRes = evaluateLotterySelectionPayout(bet.selection, bet.amount, normalized);
-            totalFee += evalRes.fee;
-            return evalRes.payout;
-          });
-          if (settlement.hadBets) {
-            setResultModal({
-              open: true,
-              won: settlement.won,
-              payout: settlement.totalPayout,
-              fee: Number(totalFee.toFixed(2)),
-              result: normalized,
-            });
-            void refreshSessionUser();
-          }
-        });
+        fetchAndSettle(finishedPeriod, 0);
       }
     }, 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
   }, [mode, refreshSessionUser, settleBetsForPeriod]);
 
   const mins = String(Math.floor(remaining / 60)).padStart(2, '0');

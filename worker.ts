@@ -945,6 +945,345 @@ export default {
       });
     }
 
+    // ---- Shared Atomic Bet Settlement Helpers (Worker / Supabase) ----
+    const getModeDurationMsW = (mode: string): number => {
+      if (mode === '30s') return 30_000;
+      if (mode === '1m') return 60_000;
+      if (mode === '3m') return 180_000;
+      if (mode === '5m') return 300_000;
+      if (mode === '10m') return 600_000;
+      return 60_000;
+    };
+
+    const parseLotteryPrefixW = (selection: string): LotteryGameType | null => {
+      const up = String(selection || '').toUpperCase();
+      if (up.startsWith('K3:')) return 'k3';
+      if (up.startsWith('5D:')) return '5d';
+      if (up.startsWith('TRX:')) return 'trx';
+      return null;
+    };
+
+    const isBetRoundEndedW = (mode: string, createdAt: string | null | undefined, nowMs = Date.now()): boolean => {
+      if (!createdAt) return false;
+      const ms = Date.parse(String(createdAt));
+      if (!Number.isFinite(ms)) return false;
+      const durMs = getModeDurationMsW(mode);
+      return nowMs >= Math.floor(ms / durMs) * durMs + durMs;
+    };
+
+    const settlePendingWinGoBetsW = async (
+      db: SupabaseClient,
+      mode: WinGoMode,
+      period: string,
+      num: number,
+      size: 'Big' | 'Small',
+      colors: ('green' | 'red' | 'violet')[]
+    ): Promise<number> => {
+      const { data: pendingBets } = await db
+        .from('l7_bets')
+        .select('*')
+        .eq('mode', mode)
+        .eq('period', period)
+        .eq('status', 'Pending');
+      if (!pendingBets || pendingBets.length === 0) return 0;
+
+      let settledCount = 0;
+      for (const b of pendingBets) {
+        if (parseLotteryPrefixW(String(b.selection))) continue;
+        const mult = evaluateSelectionWin(String(b.selection), num, size, colors);
+        const fee = calculateWinGoWinFee(Number(b.amount), mult);
+        const payout = calculateWinGoNetPayout(Number(b.amount), mult);
+        const { data: locked } = await db
+          .from('l7_bets')
+          .update({ status: payout > 0 ? 'Won' : 'Lost', payout })
+          .eq('id', b.id)
+          .eq('status', 'Pending')
+          .select('id')
+          .maybeSingle();
+        if (!locked) continue;
+        settledCount += 1;
+        if (payout > 0) {
+          const { data: uRow } = await db
+            .from('l7_users')
+            .select('balance')
+            .eq('id', b.user_id)
+            .maybeSingle();
+          if (uRow) {
+            await db
+              .from('l7_users')
+              .update({ balance: Number((Number(uRow.balance) + payout).toFixed(2)) })
+              .eq('id', b.user_id);
+          }
+          await db.from('l7_transactions').insert({
+            id: makeOrderNo('WIN'),
+            user_id: b.user_id,
+            type: 'Game Win',
+            method: `WinGo ${mode}`,
+            amount: payout,
+            status: 'Completed',
+            note: `WinGo ${mode} payout for period ${period} (Result #${num}, 2% charge: -৳${fee.toFixed(2)})`,
+          });
+        }
+      }
+      if (settledCount > 0) await bumpAdminTick(db);
+      return settledCount;
+    };
+
+    const resolveWinGoDrawW = async (db: SupabaseClient, mode: WinGoMode, period: string) => {
+      const { data: existing } = await db
+        .from('l7_wingo_results')
+        .select('*')
+        .eq('mode', mode)
+        .eq('period', period)
+        .maybeSingle();
+
+      if (existing) {
+        await settlePendingWinGoBetsW(
+          db,
+          mode,
+          period,
+          Number(existing.number),
+          existing.size as 'Big' | 'Small',
+          existing.colors as ('green' | 'red' | 'violet')[]
+        );
+        return {
+          period: String(existing.period),
+          number: Number(existing.number),
+          size: existing.size as 'Big' | 'Small',
+          colors: existing.colors as ('green' | 'red' | 'violet')[],
+          timestamp: new Date(String(existing.created_at)).toLocaleTimeString(),
+        };
+      }
+
+      const { data: pendingBets } = await db
+        .from('l7_bets')
+        .select('*')
+        .eq('mode', mode)
+        .eq('period', period)
+        .eq('status', 'Pending');
+      const wingoPending = (pendingBets || []).filter((b) => !parseLotteryPrefixW(String(b.selection)));
+
+      const overrides = await getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(
+        db,
+        'wingo_overrides',
+        {}
+      );
+      const ov = overrides[mode];
+      let num = safeRandomInt(10);
+      let isManipulated = false;
+
+      if (ov && (!ov.period || ov.period === period)) {
+        num = Math.max(0, Math.min(9, Math.floor(ov.number)));
+        isManipulated = true;
+        delete overrides[mode];
+        await setStateKey(db, 'wingo_overrides', overrides);
+      } else if (wingoPending.length > 0) {
+        const totalStake = wingoPending.reduce((sum, b) => sum + Number(b.amount || 0), 0);
+        const scored: { num: number; payout: number }[] = [];
+        for (let n = 0; n <= 9; n++) {
+          const cSize = getSizeForNumber(n);
+          const cColors = getColorsForNumber(n);
+          let payout = 0;
+          for (const b of wingoPending) {
+            const mult = evaluateSelectionWin(String(b.selection), n, cSize, cColors);
+            if (mult > 0) payout += calculateWinGoNetPayout(Number(b.amount), mult);
+          }
+          scored.push({ num: n, payout: Number(payout.toFixed(2)) });
+        }
+        const minPayout = Math.min(...scored.map((s) => s.payout));
+        const lowestGroup = scored.filter((s) => s.payout === minPayout);
+        if (safeRandomInt(100) >= 88) {
+          const controlledGroup = scored.filter((s) => s.payout <= totalStake * 1.15);
+          num =
+            controlledGroup.length > 0
+              ? controlledGroup[safeRandomInt(controlledGroup.length)].num
+              : lowestGroup[safeRandomInt(lowestGroup.length)].num;
+        } else {
+          num = lowestGroup[safeRandomInt(lowestGroup.length)].num;
+        }
+      }
+
+      const size = getSizeForNumber(num);
+      const colors = getColorsForNumber(num);
+
+      await db.from('l7_wingo_results').upsert({
+        mode,
+        period,
+        number: num,
+        size,
+        colors,
+        is_manipulated: isManipulated,
+      });
+
+      await settlePendingWinGoBetsW(db, mode, period, num, size, colors);
+      return { period, number: num, size, colors, timestamp: new Date().toLocaleTimeString() };
+    };
+
+    const settlePendingLotteryBetsW = async (
+      db: SupabaseClient,
+      game: LotteryGameType,
+      mode: LotteryInterval,
+      period: string,
+      draw: ServerLotteryDraw
+    ): Promise<number> => {
+      const prefix = `${game.toUpperCase()}:`;
+      const { data: pendingBets } = await db
+        .from('l7_bets')
+        .select('*')
+        .eq('period', period)
+        .eq('status', 'Pending')
+        .ilike('selection', `${prefix}%`);
+      if (!pendingBets || pendingBets.length === 0) return 0;
+
+      let settledCount = 0;
+      for (const b of pendingBets) {
+        const { payout, fee } = evaluateServerLotterySettlement(
+          draw,
+          String(b.selection),
+          Number(b.amount)
+        );
+        const { data: locked } = await db
+          .from('l7_bets')
+          .update({ status: payout > 0 ? 'Won' : 'Lost', payout })
+          .eq('id', b.id)
+          .eq('status', 'Pending')
+          .select('id')
+          .maybeSingle();
+        if (!locked) continue;
+        settledCount += 1;
+        if (payout > 0) {
+          const { data: uRow } = await db
+            .from('l7_users')
+            .select('balance')
+            .eq('id', b.user_id)
+            .maybeSingle();
+          if (uRow) {
+            await db
+              .from('l7_users')
+              .update({ balance: Number((Number(uRow.balance) + payout).toFixed(2)) })
+              .eq('id', b.user_id);
+          }
+          await db.from('l7_transactions').insert({
+            id: makeOrderNo('WIN'),
+            user_id: b.user_id,
+            type: 'Game Win',
+            method: `${game.toUpperCase()} ${mode}`,
+            amount: payout,
+            status: 'Completed',
+            note: `${game.toUpperCase()} ${mode} payout for period ${period} (2% charge: -৳${fee.toFixed(2)})`,
+          });
+        }
+      }
+      if (settledCount > 0) await bumpAdminTick(db);
+      return settledCount;
+    };
+
+    const resolveLotteryDrawW = async (
+      db: SupabaseClient,
+      game: LotteryGameType,
+      mode: LotteryInterval,
+      period: string
+    ): Promise<ServerLotteryDraw> => {
+      const key = `${game}:${mode}:${period}`;
+      const cached = await getStateKey<Record<string, ServerLotteryDraw>>(db, 'lottery_results', {});
+      if (cached[key]) {
+        await settlePendingLotteryBetsW(db, game, mode, period, cached[key]);
+        return cached[key];
+      }
+      const prefix = `${game.toUpperCase()}:`;
+      const { data: pendingBets } = await db
+        .from('l7_bets')
+        .select('*')
+        .eq('period', period)
+        .eq('status', 'Pending')
+        .ilike('selection', `${prefix}%`);
+
+      const overridesMap = await getStateKey<LotteryOverridesMap>(db, 'lottery_overrides', {});
+      const overrideKey = `${game}:${mode}`;
+      let forcedOverride: LotteryOverrideEntry | null = null;
+      if (overridesMap[overrideKey]) {
+        forcedOverride = overridesMap[overrideKey];
+        delete overridesMap[overrideKey];
+        await setStateKey(db, 'lottery_overrides', overridesMap);
+      }
+
+      let forcedTrx: number | null = null;
+      if (!forcedOverride && game === 'trx' && (mode === '1m' || mode === '3m' || mode === '5m')) {
+        const overrides = await getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(
+          db,
+          'wingo_overrides',
+          {}
+        );
+        const ov = overrides[mode];
+        if (ov && (!ov.period || ov.period === period)) {
+          forcedTrx = Math.max(0, Math.min(9, Math.floor(ov.number)));
+          delete overrides[mode];
+          await setStateKey(db, 'wingo_overrides', overrides);
+        }
+      }
+
+      const draw = generateHardLotteryDraw(
+        game,
+        mode,
+        period,
+        (pendingBets || []).map((b) => ({
+          selection: String(b.selection),
+          amount: Number(b.amount),
+        })),
+        safeRandomInt,
+        forcedTrx,
+        forcedOverride
+      );
+
+      const nextCache: Record<string, ServerLotteryDraw> = { ...cached, [key]: draw };
+      const cacheKeys = Object.keys(nextCache);
+      if (cacheKeys.length > 220) {
+        for (const old of cacheKeys.slice(0, cacheKeys.length - 180)) delete nextCache[old];
+      }
+      await setStateKey(db, 'lottery_results', nextCache);
+      await settlePendingLotteryBetsW(db, game, mode, period, draw);
+      return draw;
+    };
+
+    const settleOverdueBetsW = async (db: SupabaseClient, userId?: string): Promise<boolean> => {
+      let query = db
+        .from('l7_bets')
+        .select('id, user_id, mode, period, selection, created_at')
+        .eq('status', 'Pending')
+        .order('created_at', { ascending: false })
+        .limit(80);
+      if (userId) query = query.eq('user_id', userId);
+      const { data: pendingRows } = await query;
+      if (!pendingRows || pendingRows.length === 0) return false;
+
+      const nowMs = Date.now();
+      const seen = new Set<string>();
+      let touched = false;
+      for (const row of pendingRows) {
+        const modeStr = String(row.mode || '30s');
+        if (!isBetRoundEndedW(modeStr, row.created_at, nowMs)) continue;
+        const game = parseLotteryPrefixW(String(row.selection || ''));
+        if (game) {
+          const lotMode = (LOTTERY_INTERVAL_LIST.includes(modeStr as LotteryInterval)
+            ? modeStr
+            : '1m') as LotteryInterval;
+          const k = `${game}:${lotMode}:${row.period}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          await resolveLotteryDrawW(db, game, lotMode, String(row.period));
+          touched = true;
+        } else {
+          const winMode = (ALL_MODES.includes(modeStr as WinGoMode) ? modeStr : '30s') as WinGoMode;
+          const k = `wg:${winMode}:${row.period}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          await resolveWinGoDrawW(db, winMode, String(row.period));
+          touched = true;
+        }
+      }
+      return touched;
+    };
+
     // ---- Authoritative WinGo Draw Result ----
     if (pathname === '/api/wingo/result' && request.method === 'GET') {
       const mode = (url.searchParams.get('mode') || '30s') as WinGoMode;
@@ -954,131 +1293,8 @@ export default {
       }
 
       if (supa) {
-        const { data: existing } = await supa
-          .from('l7_wingo_results')
-          .select('*')
-          .eq('mode', mode)
-          .eq('period', period)
-          .maybeSingle();
-
-        if (existing) {
-          return json({
-            ok: true,
-            result: {
-              period: String(existing.period),
-              number: Number(existing.number),
-              size: existing.size,
-              colors: existing.colors,
-              timestamp: new Date(String(existing.created_at)).toLocaleTimeString(),
-            },
-          });
-        }
-
-        // Load pending bets for this period BEFORE choosing result so hard market protects the house
-        const { data: pendingBets } = await supa
-          .from('l7_bets')
-          .select('*')
-          .eq('mode', mode)
-          .eq('period', period)
-          .eq('status', 'Pending');
-
-        const overrides = await getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(
-          supa,
-          'wingo_overrides',
-          {}
-        );
-        const ov = overrides[mode];
-        let num = safeRandomInt(10);
-        let isManipulated = false;
-
-        if (ov && (!ov.period || ov.period === period)) {
-          num = Math.max(0, Math.min(9, Math.floor(ov.number)));
-          isManipulated = true;
-          delete overrides[mode];
-          await setStateKey(supa, 'wingo_overrides', overrides);
-        } else if (pendingBets && pendingBets.length > 0) {
-          const totalStake = pendingBets.reduce((sum, b) => sum + Number(b.amount || 0), 0);
-          const scored: { num: number; payout: number }[] = [];
-          for (let n = 0; n <= 9; n++) {
-            const cSize = getSizeForNumber(n);
-            const cColors = getColorsForNumber(n);
-            let payout = 0;
-            for (const b of pendingBets) {
-              const mult = evaluateSelectionWin(String(b.selection), n, cSize, cColors);
-              if (mult > 0) payout += calculateWinGoNetPayout(Number(b.amount), mult);
-            }
-            scored.push({ num: n, payout: Number(payout.toFixed(2)) });
-          }
-          const minPayout = Math.min(...scored.map((s) => s.payout));
-          const lowestGroup = scored.filter((s) => s.payout === minPayout);
-          if (safeRandomInt(100) >= 88) {
-            const controlledGroup = scored.filter((s) => s.payout <= totalStake * 1.15);
-            num =
-              controlledGroup.length > 0
-                ? controlledGroup[safeRandomInt(controlledGroup.length)].num
-                : lowestGroup[safeRandomInt(lowestGroup.length)].num;
-          } else {
-            num = lowestGroup[safeRandomInt(lowestGroup.length)].num;
-          }
-        }
-
-        const size = getSizeForNumber(num);
-        const colors = getColorsForNumber(num);
-
-        await supa.from('l7_wingo_results').upsert({
-          mode,
-          period,
-          number: num,
-          size,
-          colors,
-          is_manipulated: isManipulated,
-        });
-
-        // Settle all pending bets for this mode+period
-        if (pendingBets && pendingBets.length > 0) {
-          for (const b of pendingBets) {
-            const mult = evaluateSelectionWin(String(b.selection), num, size, colors);
-            const fee = calculateWinGoWinFee(Number(b.amount), mult);
-            const payout = calculateWinGoNetPayout(Number(b.amount), mult);
-            await supa
-              .from('l7_bets')
-              .update({ status: payout > 0 ? 'Won' : 'Lost', payout })
-              .eq('id', b.id);
-
-            if (payout > 0) {
-              const { data: uRow } = await supa
-                .from('l7_users')
-                .select('balance')
-                .eq('id', b.user_id)
-                .maybeSingle();
-              if (uRow) {
-                await supa
-                  .from('l7_users')
-                  .update({ balance: Number((Number(uRow.balance) + payout).toFixed(2)) })
-                  .eq('id', b.user_id);
-              }
-              await supa.from('l7_transactions').insert({
-                id: makeOrderNo('WIN'),
-                user_id: b.user_id,
-                type: 'Game Win',
-                method: `WinGo ${mode}`,
-                amount: payout,
-                status: 'Completed',
-                note: `WinGo ${mode} payout for period ${period} (Result #${num}, 2% charge: -৳${fee.toFixed(2)})`,
-              });
-            }
-          }
-          await supa.from('l7_platform_state').upsert({
-            key: 'admin_tick',
-            value: { at: Date.now() },
-            updated_at: new Date().toISOString(),
-          });
-        }
-
-        return json({
-          ok: true,
-          result: { period, number: num, size, colors, timestamp: new Date().toLocaleTimeString() },
-        });
+        const result = await resolveWinGoDrawW(supa, mode, period);
+        return json({ ok: true, result });
       }
 
       const fallbackNum = safeRandomInt(10);
@@ -1102,101 +1318,9 @@ export default {
       if (!LOTTERY_GAMES.includes(game) || !LOTTERY_INTERVAL_LIST.includes(mode) || !/^\d{10,24}$/.test(period)) {
         return json({ ok: false, error: 'Invalid game, mode, or period' }, 400);
       }
-      const key = `${game}:${mode}:${period}`;
       if (supa) {
-        const cached = await getStateKey<Record<string, ServerLotteryDraw>>(supa, 'lottery_results', {});
-        if (cached[key]) {
-          return json({ ok: true, result: cached[key] });
-        }
-        const prefix = `${game.toUpperCase()}:`;
-        const { data: pendingBets } = await supa
-          .from('l7_bets')
-          .select('*')
-          .eq('period', period)
-          .eq('status', 'Pending')
-          .ilike('selection', `${prefix}%`);
-
-        const overridesMap = await getStateKey<LotteryOverridesMap>(supa, 'lottery_overrides', {});
-        const overrideKey = `${game}:${mode}`;
-        let forcedOverride: LotteryOverrideEntry | null = null;
-        if (overridesMap[overrideKey]) {
-          forcedOverride = overridesMap[overrideKey];
-          delete overridesMap[overrideKey];
-          await setStateKey(supa, 'lottery_overrides', overridesMap);
-        }
-
-        let forcedTrx: number | null = null;
-        if (!forcedOverride && game === 'trx' && (mode === '1m' || mode === '3m' || mode === '5m')) {
-          const overrides = await getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(
-            supa,
-            'wingo_overrides',
-            {}
-          );
-          const ov = overrides[mode];
-          if (ov && (!ov.period || ov.period === period)) {
-            forcedTrx = Math.max(0, Math.min(9, Math.floor(ov.number)));
-            delete overrides[mode];
-            await setStateKey(supa, 'wingo_overrides', overrides);
-          }
-        }
-
-        const draw = generateHardLotteryDraw(
-          game,
-          mode,
-          period,
-          (pendingBets || []).map((b) => ({
-            selection: String(b.selection),
-            amount: Number(b.amount),
-          })),
-          safeRandomInt,
-          forcedTrx,
-          forcedOverride
-        );
-
-        const nextCache: Record<string, ServerLotteryDraw> = { ...cached, [key]: draw };
-        const cacheKeys = Object.keys(nextCache);
-        if (cacheKeys.length > 220) {
-          for (const old of cacheKeys.slice(0, cacheKeys.length - 180)) delete nextCache[old];
-        }
-        await setStateKey(supa, 'lottery_results', nextCache);
-
-        if (pendingBets && pendingBets.length > 0) {
-          for (const b of pendingBets) {
-            const { payout, fee } = evaluateServerLotterySettlement(
-              draw,
-              String(b.selection),
-              Number(b.amount)
-            );
-            await supa
-              .from('l7_bets')
-              .update({ status: payout > 0 ? 'Won' : 'Lost', payout })
-              .eq('id', b.id);
-            if (payout > 0) {
-              const { data: uRow } = await supa
-                .from('l7_users')
-                .select('balance')
-                .eq('id', b.user_id)
-                .maybeSingle();
-              if (uRow) {
-                await supa
-                  .from('l7_users')
-                  .update({ balance: Number((Number(uRow.balance) + payout).toFixed(2)) })
-                  .eq('id', b.user_id);
-              }
-              await supa.from('l7_transactions').insert({
-                id: makeOrderNo('WIN'),
-                user_id: b.user_id,
-                type: 'Game Win',
-                method: `${game.toUpperCase()} ${mode}`,
-                amount: payout,
-                status: 'Completed',
-                note: `${game.toUpperCase()} ${mode} payout for period ${period} (2% charge: -৳${fee.toFixed(2)})`,
-              });
-            }
-          }
-          await bumpAdminTick(supa);
-        }
-        return json({ ok: true, result: draw });
+        const result = await resolveLotteryDrawW(supa, game, mode, period);
+        return json({ ok: true, result });
       }
       const fallback = generateHardLotteryDraw(game, mode, period, [], safeRandomInt, null);
       return json({ ok: true, result: fallback });
@@ -1228,6 +1352,10 @@ export default {
       if (!auth || !supa) {
         return json({ ok: true, user: null, transactions: [], bets: [] });
       }
+      const didSettle = await settleOverdueBetsW(supa, auth.user.id);
+      const latestUser = didSettle
+        ? ((await supa.from('l7_users').select('*').eq('id', auth.user.id).maybeSingle()).data as UserRow | null) || auth.user
+        : auth.user;
       const [txRes, betRes, turnoverMap, bankCardsMap, vipClaimsMap, fdbMap] = await Promise.all([
         supa.from('l7_transactions').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
         supa.from('l7_bets').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
@@ -1239,7 +1367,7 @@ export default {
       return json({
         ok: true,
         user: toSafeUser(
-          auth.user,
+          latestUser,
           calcTurnover(turnoverMap, auth.user.id),
           bankCardsMap[auth.user.id] || [],
           vipClaimsMap[auth.user.id] || {},
@@ -2262,6 +2390,7 @@ export default {
       const body = request.method === 'POST' ? await readJson(request) : {};
 
       if (pathname === '/api/admin/overview' && request.method === 'GET') {
+        await settleOverdueBetsW(supa);
         const [usersRes, txRes, betRes, siteRaw, wingoOverrides, lotteryOverrides, ipRegistry, crashControl, giftRaw, turnoverMap] = await Promise.all([
           supa.from('l7_users').select('*').order('created_at', { ascending: false }),
           supa.from('l7_transactions').select('*').order('created_at', { ascending: false }).limit(500),

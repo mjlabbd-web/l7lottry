@@ -232,7 +232,8 @@ interface PlatformContextValue {
   clearCrashAwayOutcome: () => void;
   settleBetsForPeriod: (
     period: string,
-    payoutCalculator: (bet: DemoBet) => number
+    payoutCalculator: (bet: DemoBet) => number,
+    betFilter?: (bet: DemoBet) => boolean
   ) => { hadBets: boolean; won: boolean; totalPayout: number; totalStaked: number };
   transferAllToMain: () => void;
   claimDemoBonus: (amount: number, label: string) => boolean;
@@ -294,6 +295,10 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const siteSettingsRef = React.useRef<SiteSettings>(siteSettings);
   const slotSyncQueueRef = React.useRef<Promise<void>>(Promise.resolve());
   const pendingSlotSyncCountRef = React.useRef<number>(0);
+  const lastLocalSettleAtRef = React.useRef<number>(0);
+  const settlingPeriodsRef = React.useRef<Set<string>>(new Set());
+  const notifiedPeriodsRef = React.useRef<Set<string>>(new Set());
+  const activeRouteGraceRef = React.useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     balanceRef.current = balance;
@@ -454,6 +459,69 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
         setImpersonatedByAdmin(Boolean(res.impersonatedByAdmin));
         if (Array.isArray(res.bets)) {
+          const prevPending = betsRef.current.filter((b) => b.status === 'Pending');
+          if (prevPending.length > 0 && typeof window !== 'undefined') {
+            const path = `${window.location.hash} ${window.location.pathname}`.toLowerCase();
+            const isAdmin = path.includes('/admin');
+            const onWinGo = path.includes('/wingo') && !path.includes('/trx-wingo');
+            const onK3 = path.includes('/k3');
+            const on5D = path.includes('/5d');
+            const onTrx = path.includes('/trx-wingo');
+            if (!isAdmin) {
+              const settledById = new Map(res.bets.map((b) => [b.id, b]));
+              const settledByComposite = new Map<string, DemoBet>();
+              for (const sb of res.bets) {
+                if (sb.status === 'Won' || sb.status === 'Lost') {
+                  const ck = `${sb.period}|${sb.selection}|${sb.mode}`;
+                  if (!settledByComposite.has(ck)) settledByComposite.set(ck, sb);
+                }
+              }
+              const groupStats = new Map<
+                string,
+                { label: string; won: boolean; payout: number; onSameGame: boolean }
+              >();
+              for (const pb of prevPending) {
+                const match =
+                  settledById.get(pb.id) ||
+                  settledByComposite.get(`${pb.period}|${pb.selection}|${pb.mode}`);
+                if (!match || (match.status !== 'Won' && match.status !== 'Lost')) continue;
+                const parsed = parseLotterySelection(pb.selection);
+                const key = parsed.game
+                  ? `${parsed.game}:${['1m', '3m', '5m', '10m'].includes(pb.mode) ? pb.mode : '1m'}:${pb.period}`
+                  : `${['30s', '1m', '3m', '5m'].includes(pb.mode) ? pb.mode : '30s'}:${pb.period}`;
+                if (notifiedPeriodsRef.current.has(key)) continue;
+                const onSameGame =
+                  parsed.game === 'k3'
+                    ? onK3
+                    : parsed.game === '5d'
+                    ? on5D
+                    : parsed.game === 'trx'
+                    ? onTrx
+                    : onWinGo;
+                const label = parsed.game
+                  ? `${parsed.game.toUpperCase()} ${pb.mode}`
+                  : `WinGo ${pb.mode}`;
+                const cur = groupStats.get(key) || { label, won: false, payout: 0, onSameGame };
+                if (match.status === 'Won') {
+                  cur.won = true;
+                  cur.payout = Number((cur.payout + (match.payout || 0)).toFixed(2));
+                }
+                groupStats.set(key, cur);
+              }
+              for (const [key, stat] of groupStats.entries()) {
+                if (stat.onSameGame) continue;
+                notifiedPeriodsRef.current.add(key);
+                if (stat.won) {
+                  const amtText = key.startsWith('k3:') || key.startsWith('5d:') || key.startsWith('trx:')
+                    ? formatUsdFromBdt(stat.payout)
+                    : `৳${stat.payout.toFixed(2)}`;
+                  showToast(`${stat.label} — Won +${amtText}!`, 'success');
+                } else {
+                  showToast(`${stat.label} — Result settled (Lost).`, 'info');
+                }
+              }
+            }
+          }
           setBets(res.bets);
           betsRef.current = res.bets;
         }
@@ -511,6 +579,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             if (typeof window !== 'undefined') {
               window.dispatchEvent(new Event('l7:user-sync'));
             }
+            if (betsRef.current.some((b) => b.status === 'Pending')) {
+              void refreshSessionUser();
+            }
             if (data.user.isBanned) {
               showToast('Your account has been banned by admin.', 'error');
             }
@@ -545,7 +616,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => {
       if (es) es.close();
     };
-  }, [activeUserId, applyPublicPayload, applyServerUserSnapshot, showToast]);
+  }, [activeUserId, applyPublicPayload, applyServerUserSnapshot, refreshSessionUser, showToast]);
 
   // Optional direct Supabase Realtime + user session polling + 5-min away guard
   useEffect(() => {
@@ -901,15 +972,25 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         },
         ...prev,
       ]);
+      const sentAt = Date.now();
       void apiRequest<{ user?: DemoUser }>('/api/bets/wingo', {
         method: 'POST',
         body: JSON.stringify(bet),
-      }).then((res) => {
-        if (res.ok && res.user) applyServerUserSnapshot(res.user);
-      });
+      })
+        .then((res) => {
+          if (lastLocalSettleAtRef.current > sentAt) {
+            void refreshSessionUser();
+            return;
+          }
+          if (res.ok && res.user) applyServerUserSnapshot(res.user);
+          else if (!res.ok) void refreshSessionUser();
+        })
+        .catch(() => {
+          void refreshSessionUser();
+        });
       return { ok: true };
     },
-    [applyServerUserSnapshot, balance, hasDeposited, user]
+    [applyServerUserSnapshot, balance, hasDeposited, refreshSessionUser, user]
   );
 
   const placeLotteryBet = useCallback(
@@ -972,15 +1053,25 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         },
         ...prev,
       ]);
+      const sentAt = Date.now();
       void apiRequest<{ user?: DemoUser }>('/api/bets/lottery', {
         method: 'POST',
         body: JSON.stringify(bet),
-      }).then((res) => {
-        if (res.ok && res.user) applyServerUserSnapshot(res.user);
-      });
+      })
+        .then((res) => {
+          if (lastLocalSettleAtRef.current > sentAt) {
+            void refreshSessionUser();
+            return;
+          }
+          if (res.ok && res.user) applyServerUserSnapshot(res.user);
+          else if (!res.ok) void refreshSessionUser();
+        })
+        .catch(() => {
+          void refreshSessionUser();
+        });
       return { ok: true };
     },
-    [applyServerUserSnapshot, balance, hasDeposited, user]
+    [applyServerUserSnapshot, balance, hasDeposited, refreshSessionUser, user]
   );
 
   const placeCrashBet = useCallback(
@@ -1650,14 +1741,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const settleBetsForPeriod = useCallback(
-    (period: string, payoutCalculator: (bet: DemoBet) => number) => {
+    (
+      period: string,
+      payoutCalculator: (bet: DemoBet) => number,
+      betFilter?: (bet: DemoBet) => boolean
+    ) => {
       const pendingForPeriod = betsRef.current.filter(
-        (b) => b.period === period && b.status === 'Pending'
+        (b) => b.period === period && b.status === 'Pending' && (!betFilter || betFilter(b))
       );
 
       if (pendingForPeriod.length === 0) {
         return { hadBets: false, won: false, totalPayout: 0, totalStaked: 0 };
       }
+
+      lastLocalSettleAtRef.current = Date.now();
 
       let totalWinPayout = 0;
       let totalStaked = 0;
@@ -1684,7 +1781,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
 
       if (totalWinPayout > 0) {
-        setBalance((prev) => Number((prev + totalWinPayout).toFixed(2)));
+        setBalance((prev) => {
+          const next = Number((prev + totalWinPayout).toFixed(2));
+          balanceRef.current = next;
+          return next;
+        });
         setTransactions((prev) => [
           {
             id: `WIN-${Math.floor(100000 + Math.random() * 899999)}`,
@@ -1710,18 +1811,38 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   // Global background WinGo + K3 + 5D + TrxWinGo settlement watcher (settles even after user clicks Back!)
-  const settlingPeriodsRef = React.useRef<Set<string>>(new Set());
-  const notifiedPeriodsRef = React.useRef<Set<string>>(new Set());
   useEffect(() => {
-    const isAdminRoute = () =>
-      window.location.hash.startsWith('#/admin') ||
-      window.location.pathname.startsWith('/admin');
+    const getRouteGame = (): 'admin' | 'wingo' | 'k3' | '5d' | 'trx' | null => {
+      const path = `${window.location.hash} ${window.location.pathname}`.toLowerCase();
+      if (path.includes('/admin')) return 'admin';
+      if (path.includes('/trx-wingo')) return 'trx';
+      if (path.includes('/wingo')) return 'wingo';
+      if (path.includes('/k3')) return 'k3';
+      if (path.includes('/5d')) return '5d';
+      return null;
+    };
+    const getDurMs = (m: string): number => {
+      if (m === '30s') return 30_000;
+      if (m === '1m') return 60_000;
+      if (m === '3m') return 180_000;
+      if (m === '5m') return 300_000;
+      if (m === '10m') return 600_000;
+      return 30_000;
+    };
+    const parseTsMs = (ts?: string): number => {
+      if (!ts) return 0;
+      const iso = ts.includes('T') || ts.includes('Z') ? ts : ts.replace(' ', 'T');
+      const ms = Date.parse(iso);
+      return Number.isFinite(ms) ? ms : 0;
+    };
 
     const id = window.setInterval(() => {
-      if (isAdminRoute()) return;
+      const routeGame = getRouteGame();
+      if (routeGame === 'admin') return;
       const pending = betsRef.current.filter((b) => b.status === 'Pending');
       if (pending.length === 0) return;
 
+      const nowMs = Date.now();
       const seen = new Set<string>();
       for (const bet of pending) {
         const parsed = parseLotterySelection(bet.selection);
@@ -1729,7 +1850,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const gameId = parsed.game;
           const lotMode = (['1m', '3m', '5m', '10m'].includes(bet.mode) ? bet.mode : '1m') as LotteryInterval;
           const currentPeriod = getLotteryPeriodId(gameId, lotMode);
-          if (bet.period >= currentPeriod) continue;
+          const durMs = getDurMs(lotMode);
+          const tsMs = parseTsMs(bet.timestamp);
+          const overdue =
+            bet.period < currentPeriod ||
+            (tsMs > 0 && Math.abs(nowMs - tsMs) < 3_600_000 && nowMs >= Math.floor(tsMs / durMs) * durMs + durMs);
+          if (!overdue) continue;
+
           const key = `${gameId}:${lotMode}:${bet.period}`;
           if (
             seen.has(key) ||
@@ -1737,6 +1864,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             notifiedPeriodsRef.current.has(key)
           ) {
             continue;
+          }
+          if (routeGame === gameId) {
+            const firstSeen = activeRouteGraceRef.current.get(key) ?? nowMs;
+            activeRouteGraceRef.current.set(key, firstSeen);
+            if (nowMs - firstSeen < 1800) continue;
           }
           seen.add(key);
           settlingPeriodsRef.current.add(key);
@@ -1753,27 +1885,33 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               }
               const result = res.result;
               let totalFee = 0;
-              const settled = settleBetsForPeriod(bet.period, (b) => {
-                if (!b.selection.startsWith(`${gameId.toUpperCase()}:`)) return 0;
-                const evalRes = evaluateLotterySelectionPayout(b.selection, b.amount, result);
-                totalFee += evalRes.fee;
-                return evalRes.payout;
-              });
+              const prefix = `${gameId.toUpperCase()}:`;
+              const settled = settleBetsForPeriod(
+                bet.period,
+                (b) => {
+                  const evalRes = evaluateLotterySelectionPayout(b.selection, b.amount, result);
+                  totalFee += evalRes.fee;
+                  return evalRes.payout;
+                },
+                (b) => b.selection.startsWith(prefix)
+              );
               if (settled.hadBets && !notifiedPeriodsRef.current.has(key)) {
                 notifiedPeriodsRef.current.add(key);
-                if (!isAdminRoute()) {
+                activeRouteGraceRef.current.delete(key);
+                if (getRouteGame() !== 'admin') {
                   if (settled.won) {
+                    const feeNote = totalFee > 0 ? ` (2% fee -৳${totalFee.toFixed(2)})` : '';
                     showToast(
-                      `${gameId.toUpperCase()} ${lotMode} — Won +${formatUsdFromBdt(settled.totalPayout)} (2% fee -৳${totalFee.toFixed(2)})!`,
+                      `${gameId.toUpperCase()} ${lotMode} — Won +${formatUsdFromBdt(settled.totalPayout)}${feeNote}!`,
                       'success'
                     );
                   } else {
-                    showToast(`${gameId.toUpperCase()} ${lotMode} — Result settled.`, 'info');
+                    showToast(`${gameId.toUpperCase()} ${lotMode} — Result settled (Lost).`, 'info');
                   }
                 }
                 void refreshSessionUser();
-              } else {
-                notifiedPeriodsRef.current.add(key);
+              } else if (settled.hadBets) {
+                void refreshSessionUser();
               }
             })
             .catch(() => {
@@ -1783,7 +1921,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               if (retryAllowed) {
                 window.setTimeout(() => {
                   settlingPeriodsRef.current.delete(key);
-                }, 4000);
+                }, 2500);
               } else {
                 settlingPeriodsRef.current.delete(key);
               }
@@ -1793,7 +1931,13 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         const winMode = (['30s', '1m', '3m', '5m'].includes(bet.mode) ? bet.mode : '30s') as WinGoMode;
         const currentPeriod = getPeriodId(winMode);
-        if (bet.period >= currentPeriod) continue;
+        const durMs = getDurMs(winMode);
+        const tsMs = parseTsMs(bet.timestamp);
+        const overdue =
+          bet.period < currentPeriod ||
+          (tsMs > 0 && Math.abs(nowMs - tsMs) < 3_600_000 && nowMs >= Math.floor(tsMs / durMs) * durMs + durMs);
+        if (!overdue) continue;
+
         const key = `${winMode}:${bet.period}`;
         if (
           seen.has(key) ||
@@ -1801,6 +1945,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           notifiedPeriodsRef.current.has(key)
         ) {
           continue;
+        }
+        if (routeGame === 'wingo') {
+          const firstSeen = activeRouteGraceRef.current.get(key) ?? nowMs;
+          activeRouteGraceRef.current.set(key, firstSeen);
+          if (nowMs - firstSeen < 1800) continue;
         }
         seen.add(key);
         settlingPeriodsRef.current.add(key);
@@ -1817,15 +1966,20 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             }
             const result = res.result;
             let totalFee = 0;
-            const settled = settleBetsForPeriod(bet.period, (b) => {
-              const mult = evaluateSelectionWin(b.selection, result);
-              if (mult <= 0) return 0;
-              totalFee += calculateWinGoWinFee(b.amount, mult);
-              return calculateWinGoNetPayout(b.amount, mult);
-            });
+            const settled = settleBetsForPeriod(
+              bet.period,
+              (b) => {
+                const mult = evaluateSelectionWin(b.selection, result);
+                if (mult <= 0) return 0;
+                totalFee += calculateWinGoWinFee(b.amount, mult);
+                return calculateWinGoNetPayout(b.amount, mult);
+              },
+              (b) => !parseLotterySelection(b.selection).game
+            );
             if (settled.hadBets && !notifiedPeriodsRef.current.has(key)) {
               notifiedPeriodsRef.current.add(key);
-              if (!isAdminRoute()) {
+              activeRouteGraceRef.current.delete(key);
+              if (getRouteGame() !== 'admin') {
                 if (settled.won) {
                   const feeNote = totalFee > 0 ? ` (2% fee -৳${totalFee.toFixed(2)})` : '';
                   showToast(
@@ -1834,14 +1988,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                   );
                 } else {
                   showToast(
-                    `WinGo ${winMode} #${result.number} (${result.size}) — Result settled.`,
+                    `WinGo ${winMode} #${result.number} (${result.size}) — Result settled (Lost).`,
                     'info'
                   );
                 }
               }
               void refreshSessionUser();
-            } else {
-              notifiedPeriodsRef.current.add(key);
+            } else if (settled.hadBets) {
+              void refreshSessionUser();
             }
           })
           .catch(() => {
@@ -1851,7 +2005,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             if (retryAllowed) {
               window.setTimeout(() => {
                 settlingPeriodsRef.current.delete(key);
-              }, 4000);
+              }, 2500);
             } else {
               settlingPeriodsRef.current.delete(key);
             }

@@ -1038,51 +1038,47 @@ function chooseHardMarketNumber(pendingBets: StoredBet[]): number {
   return lowestGroup[crypto.randomInt(0, lowestGroup.length)].num;
 }
 
-function resolveAuthoritativeDraw(mode: WinGoMode, period: string): WinGoDrawRecord {
-  const key = `${mode}:${period}`;
-  const existing = store.wingoResults[key];
-  if (existing) return existing;
+function getModeDurationMs(mode: string): number {
+  if (mode === '30s') return 30_000;
+  if (mode === '1m') return 60_000;
+  if (mode === '3m') return 180_000;
+  if (mode === '5m') return 300_000;
+  if (mode === '10m') return 600_000;
+  return 60_000;
+}
 
-  const override = store.wingoOverrides[mode];
-  let chosenNumber: number;
-  let isManipulated = false;
-
-  if (override && (!override.period || override.period === period)) {
-    chosenNumber = Math.max(0, Math.min(9, Math.floor(override.number)));
-    isManipulated = true;
-    // Clear one-shot override once consumed by this period
-    delete store.wingoOverrides[mode];
-    void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
-  } else {
-    const pendingForPeriod = store.bets.filter(
-      (b) => b.mode === mode && b.period === period && b.status === 'Pending'
-    );
-    chosenNumber = chooseHardMarketNumber(pendingForPeriod);
+function parseBetTimestampMs(ts: string | null | undefined): number {
+  if (!ts) return NaN;
+  const raw = String(ts).trim();
+  let isoLike = raw.includes('T') ? raw : raw.replace(' ', 'T');
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(isoLike)) {
+    isoLike += 'Z';
   }
+  return Date.parse(isoLike);
+}
 
-  const draw: WinGoDrawRecord = {
-    period,
-    mode,
-    number: chosenNumber,
-    size: getSizeForNumber(chosenNumber),
-    colors: getColorsForNumber(chosenNumber),
-    timestamp: new Date().toLocaleTimeString(),
-    isManipulated,
-  };
+function isBetRoundEnded(mode: string, timestamp: string | null | undefined, nowMs = Date.now()): boolean {
+  const createdMs = parseBetTimestampMs(timestamp);
+  if (!Number.isFinite(createdMs)) return false;
+  const durMs = getModeDurationMs(mode);
+  const roundEndMs = Math.floor(createdMs / durMs) * durMs + durMs;
+  return nowMs >= roundEndMs;
+}
 
-  store.wingoResults[key] = draw;
-  // Prune old entries beyond ~400 draws
-  const keys = Object.keys(store.wingoResults);
-  if (keys.length > 420) {
-    for (const oldKey of keys.slice(0, keys.length - 400)) {
-      delete store.wingoResults[oldKey];
-    }
-  }
+function parseLotteryGamePrefix(selection: string): LotteryGameType | null {
+  const up = String(selection || '').toUpperCase();
+  if (up.startsWith('K3:')) return 'k3';
+  if (up.startsWith('5D:')) return '5d';
+  if (up.startsWith('TRX:')) return 'trx';
+  return null;
+}
 
-  // Settle ALL users' pending bets for this exact mode+period atomically!
+function settlePendingWinGoBetsForDraw(mode: WinGoMode, period: string, draw: WinGoDrawRecord): Set<string> {
   const affectedUserIds = new Set<string>();
   for (const bet of store.bets) {
-    if (bet.mode === mode && bet.period === period && bet.status === 'Pending') {
+    if (bet.status !== 'Pending') continue;
+    if (parseLotteryGamePrefix(bet.selection)) continue;
+    if (bet.mode === mode && bet.period === period) {
       const mult = evaluateSelectionWin(bet.selection, draw);
       const fee = calculateWinGoWinFee(bet.amount, mult);
       const payout = calculateWinGoNetPayout(bet.amount, mult);
@@ -1110,6 +1106,65 @@ function resolveAuthoritativeDraw(mode: WinGoMode, period: string): WinGoDrawRec
       if (user) affectedUserIds.add(user.id);
     }
   }
+  return affectedUserIds;
+}
+
+function resolveAuthoritativeDraw(mode: WinGoMode, period: string): WinGoDrawRecord {
+  const key = `${mode}:${period}`;
+  const existing = store.wingoResults[key];
+  if (existing) {
+    // Always settle any pending bets that arrived right around draw close
+    const lateAffected = settlePendingWinGoBetsForDraw(mode, period, existing);
+    if (lateAffected.size > 0) {
+      scheduleLocalSave();
+      void syncPlatformKeyToSupabase('admin_tick', { at: Date.now() });
+      for (const uid of lateAffected) {
+        const u = store.users.find((x) => x.id === uid);
+        if (u) broadcastUserUpdate(u);
+      }
+      broadcastAdminRefresh();
+    }
+    return existing;
+  }
+
+  const override = store.wingoOverrides[mode];
+  let chosenNumber: number;
+  let isManipulated = false;
+
+  if (override && (!override.period || override.period === period)) {
+    chosenNumber = Math.max(0, Math.min(9, Math.floor(override.number)));
+    isManipulated = true;
+    // Clear one-shot override once consumed by this period
+    delete store.wingoOverrides[mode];
+    void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
+  } else {
+    const pendingForPeriod = store.bets.filter(
+      (b) => !parseLotteryGamePrefix(b.selection) && b.mode === mode && b.period === period && b.status === 'Pending'
+    );
+    chosenNumber = chooseHardMarketNumber(pendingForPeriod);
+  }
+
+  const draw: WinGoDrawRecord = {
+    period,
+    mode,
+    number: chosenNumber,
+    size: getSizeForNumber(chosenNumber),
+    colors: getColorsForNumber(chosenNumber),
+    timestamp: new Date().toLocaleTimeString(),
+    isManipulated,
+  };
+
+  store.wingoResults[key] = draw;
+  // Prune old entries beyond ~400 draws
+  const keys = Object.keys(store.wingoResults);
+  if (keys.length > 420) {
+    for (const oldKey of keys.slice(0, keys.length - 400)) {
+      delete store.wingoResults[oldKey];
+    }
+  }
+
+  // Settle ALL users' pending bets for this exact mode+period atomically!
+  const affectedUserIds = settlePendingWinGoBetsForDraw(mode, period, draw);
 
   scheduleLocalSave();
   void syncWingoResultToSupabase(draw);
@@ -1481,21 +1536,68 @@ async function startServer() {
     });
   });
 
-  // ---- Authoritative K3 / 5D / TrxWinGo Result Endpoint ----
+  // ---- Authoritative K3 / 5D / TrxWinGo Result Helper & Endpoint ----
   const lotteryResultsCache: Record<string, ServerLotteryDraw> = {};
-  app.get('/api/lottery/result', (req, res) => {
-    const game = String(req.query.game || '') as LotteryGameType;
-    const mode = String(req.query.mode || '1m') as LotteryInterval;
-    const period = String(req.query.period || '').trim();
-    if (!LOTTERY_GAMES.includes(game) || !LOTTERY_INTERVAL_LIST.includes(mode) || !/^\d{10,24}$/.test(period)) {
-      res.status(400).json({ ok: false, error: 'Invalid game, mode, or period' });
-      return;
+
+  function settlePendingLotteryBetsForDraw(
+    game: LotteryGameType,
+    mode: LotteryInterval,
+    period: string,
+    draw: ServerLotteryDraw
+  ): Set<string> {
+    const prefix = `${game.toUpperCase()}:`;
+    const affectedUserIds = new Set<string>();
+    for (const bet of store.bets) {
+      if (bet.status !== 'Pending') continue;
+      if (bet.period === period && bet.selection.startsWith(prefix)) {
+        const { payout, fee } = evaluateServerLotterySettlement(draw, bet.selection, bet.amount);
+        bet.status = payout > 0 ? 'Won' : 'Lost';
+        bet.payout = payout;
+        void syncBetToSupabase(bet);
+        const user = store.users.find((u) => u.id === bet.userId);
+        if (user && payout > 0) {
+          user.balance = Number((user.balance + payout).toFixed(2));
+          const tx: StoredTransaction = {
+            id: makeOrderNo('WIN'),
+            userId: user.id,
+            type: 'Game Win',
+            method: `${game.toUpperCase()} ${mode}`,
+            amount: payout,
+            status: 'Completed',
+            timestamp: formatNowTs(),
+            note: `${game.toUpperCase()} ${mode} payout for period ${period} (2% charge: -৳${fee.toFixed(2)})`,
+          };
+          store.transactions.unshift(tx);
+          void syncUserToSupabase(user);
+          void syncTxToSupabase(tx);
+        }
+        if (user) affectedUserIds.add(user.id);
+      }
     }
+    return affectedUserIds;
+  }
+
+  function resolveAuthoritativeLotteryDraw(
+    game: LotteryGameType,
+    mode: LotteryInterval,
+    period: string
+  ): ServerLotteryDraw {
     const key = `${game}:${mode}:${period}`;
-    if (lotteryResultsCache[key]) {
-      res.json({ ok: true, result: lotteryResultsCache[key] });
-      return;
+    const existing = lotteryResultsCache[key];
+    if (existing) {
+      const lateAffected = settlePendingLotteryBetsForDraw(game, mode, period, existing);
+      if (lateAffected.size > 0) {
+        scheduleLocalSave();
+        void syncPlatformKeyToSupabase('admin_tick', { at: Date.now() });
+        for (const uid of lateAffected) {
+          const u = store.users.find((x) => x.id === uid);
+          if (u) broadcastUserUpdate(u);
+        }
+        broadcastAdminRefresh();
+      }
+      return existing;
     }
+
     const prefix = `${game.toUpperCase()}:`;
     const pending = store.bets.filter(
       (b) => b.period === period && b.status === 'Pending' && b.selection.startsWith(prefix)
@@ -1532,37 +1634,65 @@ async function startServer() {
       for (const old of keys.slice(0, keys.length - 300)) delete lotteryResultsCache[old];
     }
 
-    let settledAny = false;
-    for (const bet of pending) {
-      const { payout, fee } = evaluateServerLotterySettlement(draw, bet.selection, bet.amount);
-      bet.status = payout > 0 ? 'Won' : 'Lost';
-      bet.payout = payout;
-      void syncBetToSupabase(bet);
-      const user = store.users.find((u) => u.id === bet.userId);
-      if (user && payout > 0) {
-        user.balance = Number((user.balance + payout).toFixed(2));
-        const tx: StoredTransaction = {
-          id: makeOrderNo('WIN'),
-          userId: user.id,
-          type: 'Game Win',
-          method: `${game.toUpperCase()} ${mode}`,
-          amount: payout,
-          status: 'Completed',
-          timestamp: formatNowTs(),
-          note: `${game.toUpperCase()} ${mode} payout for period ${period} (2% charge: -৳${fee.toFixed(2)})`,
-        };
-        store.transactions.unshift(tx);
-        void syncUserToSupabase(user);
-        void syncTxToSupabase(tx);
-      }
-      settledAny = true;
-    }
-    if (settledAny) {
+    const affectedUserIds = settlePendingLotteryBetsForDraw(game, mode, period, draw);
+    if (affectedUserIds.size > 0) {
       scheduleLocalSave();
       void syncPlatformKeyToSupabase('admin_tick', { at: Date.now() });
+      for (const uid of affectedUserIds) {
+        const u = store.users.find((x) => x.id === uid);
+        if (u) broadcastUserUpdate(u);
+      }
       broadcastAdminRefresh();
     }
     void syncPlatformKeyToSupabase('lottery_results', lotteryResultsCache);
+    return draw;
+  }
+
+  function settleAllOverduePendingBets(targetUserId?: string) {
+    const nowMs = Date.now();
+    const seen = new Set<string>();
+    for (const bet of [...store.bets]) {
+      if (bet.status !== 'Pending') continue;
+      if (targetUserId && bet.userId !== targetUserId) continue;
+      if (!isBetRoundEnded(bet.mode, bet.timestamp, nowMs)) continue;
+
+      const game = parseLotteryGamePrefix(bet.selection);
+      if (game) {
+        const lotMode = (LOTTERY_INTERVAL_LIST.includes(bet.mode as LotteryInterval)
+          ? bet.mode
+          : '1m') as LotteryInterval;
+        const key = `${game}:${lotMode}:${bet.period}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        resolveAuthoritativeLotteryDraw(game, lotMode, bet.period);
+      } else {
+        const winMode = (ALL_MODES.includes(bet.mode) ? bet.mode : '30s') as WinGoMode;
+        const key = `wg:${winMode}:${bet.period}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        resolveAuthoritativeDraw(winMode, bet.period);
+      }
+    }
+  }
+
+  // Real-time background settlement every 2s so bets settle instantly even if user leaves game or closes tab!
+  setInterval(() => {
+    try {
+      settleAllOverduePendingBets();
+    } catch (err) {
+      console.warn('Overdue bet settlement error:', err);
+    }
+  }, 2000);
+
+  app.get('/api/lottery/result', (req, res) => {
+    const game = String(req.query.game || '') as LotteryGameType;
+    const mode = String(req.query.mode || '1m') as LotteryInterval;
+    const period = String(req.query.period || '').trim();
+    if (!LOTTERY_GAMES.includes(game) || !LOTTERY_INTERVAL_LIST.includes(mode) || !/^\d{10,24}$/.test(period)) {
+      res.status(400).json({ ok: false, error: 'Invalid game, mode, or period' });
+      return;
+    }
+    const draw = resolveAuthoritativeLotteryDraw(game, mode, period);
     res.json({ ok: true, result: draw });
   });
 
@@ -1591,6 +1721,8 @@ async function startServer() {
       return;
     }
     const u = auth.user;
+    // Settle any finished WinGo / K3 / 5D / TRX bets immediately before returning balance & history
+    settleAllOverduePendingBets(u.id);
     const userTxs = store.transactions.filter((t) => t.userId === u.id).slice(0, 100);
     const userBets = store.bets.filter((b) => b.userId === u.id).slice(0, 100);
     res.json({
@@ -2534,6 +2666,7 @@ async function startServer() {
   // Protected Admin Controller Endpoints (A-to-Z Site Control)
   // =====================================================================
   app.get('/api/admin/overview', requireAdmin, (_req, res) => {
+    settleAllOverduePendingBets();
     res.json({ ok: true, ...buildAdminOverview() });
   });
 

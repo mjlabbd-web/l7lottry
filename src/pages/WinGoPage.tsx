@@ -44,6 +44,7 @@ export const WinGoPage: React.FC = () => {
     placeDemoBet,
     settleBetsForPeriod,
     refreshBalance,
+    refreshSessionUser,
     showToast,
   } = usePlatform();
 
@@ -88,11 +89,25 @@ export const WinGoPage: React.FC = () => {
   const currentHistory = historyByMode[mode];
   const lastFive = useMemo(() => currentHistory.slice(0, 5), [currentHistory]);
   const activePeriodBets = useMemo(
-    () => bets.filter((b) => b.period === periodId && b.status === 'Pending'),
+    () =>
+      bets.filter(
+        (b) =>
+          b.period === periodId &&
+          b.status === 'Pending' &&
+          !b.selection.startsWith('K3:') &&
+          !b.selection.startsWith('5D:') &&
+          !b.selection.startsWith('TRX:')
+      ),
     [bets, periodId]
   );
 
   const periodRef = useRef<string>(periodId);
+  const lastSeenBetsByPeriodRef = useRef<Map<string, typeof activePeriodBets>>(new Map());
+  useEffect(() => {
+    if (activePeriodBets.length > 0) {
+      lastSeenBetsByPeriodRef.current.set(periodId, activePeriodBets);
+    }
+  }, [activePeriodBets, periodId]);
 
   useEffect(() => {
     const rem = getRemainingSeconds(mode);
@@ -117,6 +132,102 @@ export const WinGoPage: React.FC = () => {
   }, [mode, recentServerWingoResults]);
 
   useEffect(() => {
+    let active = true;
+    const isWinGoBet = (selection: string) =>
+      !selection.startsWith('K3:') &&
+      !selection.startsWith('5D:') &&
+      !selection.startsWith('TRX:');
+
+    const fetchAndSettle = (finishedPeriod: string, attempt: number) => {
+      void apiRequest<{ result?: WinGoResult }>(
+        `/api/wingo/result?mode=${encodeURIComponent(mode)}&period=${encodeURIComponent(finishedPeriod)}`,
+        { authScope: 'none' }
+      )
+        .then((res) => {
+          if (!active) return;
+          if (!res.ok || !res.result) {
+            if (attempt < 2) {
+              window.setTimeout(() => fetchAndSettle(finishedPeriod, attempt + 1), 1200);
+            } else {
+              const fallback = simulateDrawResult(finishedPeriod);
+              setHistoryByMode((prev) => ({
+                ...prev,
+                [mode]: [fallback, ...prev[mode].filter((r) => r.period !== fallback.period)].slice(0, 50),
+              }));
+              void refreshSessionUser();
+            }
+            return;
+          }
+          const result = res.result;
+          setHistoryByMode((prev) => ({
+            ...prev,
+            [mode]: [result, ...prev[mode].filter((r) => r.period !== result.period)].slice(0, 50),
+          }));
+
+          let totalFee = 0;
+          const settlement = settleBetsForPeriod(
+            finishedPeriod,
+            (bet) => {
+              const mult = evaluateSelectionWin(bet.selection, result);
+              if (mult <= 0) return 0;
+              totalFee += calculateWinGoWinFee(bet.amount, mult);
+              return calculateWinGoNetPayout(bet.amount, mult);
+            },
+            (bet) => isWinGoBet(bet.selection)
+          );
+          if (settlement.hadBets) {
+            lastSeenBetsByPeriodRef.current.delete(finishedPeriod);
+            setResultPopup({
+              open: true,
+              won: settlement.won,
+              payout: settlement.totalPayout,
+              staked: settlement.totalStaked,
+              fee: Number(totalFee.toFixed(2)),
+              result,
+            });
+            void refreshSessionUser();
+          } else {
+            const cachedBets = lastSeenBetsByPeriodRef.current.get(finishedPeriod);
+            if (cachedBets && cachedBets.length > 0) {
+              lastSeenBetsByPeriodRef.current.delete(finishedPeriod);
+              let payoutSum = 0;
+              let stakedSum = 0;
+              let feeSum = 0;
+              for (const b of cachedBets) {
+                stakedSum += b.amount;
+                const mult = evaluateSelectionWin(b.selection, result);
+                if (mult > 0) {
+                  feeSum += calculateWinGoWinFee(b.amount, mult);
+                  payoutSum += calculateWinGoNetPayout(b.amount, mult);
+                }
+              }
+              setResultPopup({
+                open: true,
+                won: payoutSum > 0,
+                payout: Number(payoutSum.toFixed(2)),
+                staked: Number(stakedSum.toFixed(2)),
+                fee: Number(feeSum.toFixed(2)),
+                result,
+              });
+              void refreshSessionUser();
+            }
+          }
+        })
+        .catch(() => {
+          if (!active) return;
+          if (attempt < 2) {
+            window.setTimeout(() => fetchAndSettle(finishedPeriod, attempt + 1), 1200);
+          } else {
+            const fallback = simulateDrawResult(finishedPeriod);
+            setHistoryByMode((prev) => ({
+              ...prev,
+              [mode]: [fallback, ...prev[mode].filter((r) => r.period !== fallback.period)].slice(0, 50),
+            }));
+            void refreshSessionUser();
+          }
+        });
+    };
+
     const timer = setInterval(() => {
       const nextRem = getRemainingSeconds(mode);
       const nextPeriod = getPeriodId(mode);
@@ -126,49 +237,15 @@ export const WinGoPage: React.FC = () => {
         const finishedPeriod = periodRef.current;
         periodRef.current = nextPeriod;
         setPeriodId(nextPeriod);
-
-        // Fetch authoritative server result (respects Admin Panel WinGo number manipulation globally!)
-        void apiRequest<{ result?: WinGoResult }>(
-          `/api/wingo/result?mode=${encodeURIComponent(mode)}&period=${encodeURIComponent(finishedPeriod)}`,
-          { authScope: 'none' }
-        )
-          .then((res) => {
-            const result = res.ok && res.result ? res.result : simulateDrawResult(finishedPeriod);
-            setHistoryByMode((prev) => ({
-              ...prev,
-              [mode]: [result, ...prev[mode].filter((r) => r.period !== result.period)].slice(0, 50),
-            }));
-
-            let totalFee = 0;
-            const settlement = settleBetsForPeriod(finishedPeriod, (bet) => {
-              const mult = evaluateSelectionWin(bet.selection, result);
-              if (mult <= 0) return 0;
-              totalFee += calculateWinGoWinFee(bet.amount, mult);
-              return calculateWinGoNetPayout(bet.amount, mult);
-            });
-            if (settlement.hadBets) {
-              setResultPopup({
-                open: true,
-                won: settlement.won,
-                payout: settlement.totalPayout,
-                staked: settlement.totalStaked,
-                fee: Number(totalFee.toFixed(2)),
-                result,
-              });
-            }
-          })
-          .catch(() => {
-            const fallback = simulateDrawResult(finishedPeriod);
-            setHistoryByMode((prev) => ({
-              ...prev,
-              [mode]: [fallback, ...prev[mode].filter((r) => r.period !== fallback.period)].slice(0, 50),
-            }));
-          });
+        fetchAndSettle(finishedPeriod, 0);
       }
     }, 1000);
 
-    return () => clearInterval(timer);
-  }, [mode, settleBetsForPeriod]);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [mode, refreshSessionUser, settleBetsForPeriod]);
 
   const mins = String(Math.floor(remaining / 60)).padStart(2, '0');
   const secs = String(remaining % 60).padStart(2, '0');
