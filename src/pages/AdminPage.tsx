@@ -379,6 +379,11 @@ export const AdminPage: React.FC = () => {
   const [txDecisionNote, setTxDecisionNote] = useState('');
   const [txDecisionBusy, setTxDecisionBusy] = useState(false);
 
+  // Reset all registered users modal state
+  const [resetUsersOpen, setResetUsersOpen] = useState(false);
+  const [resetUsersInput, setResetUsersInput] = useState('');
+  const [resetUsersBusy, setResetUsersBusy] = useState(false);
+
   const [newBannerTo, setNewBannerTo] = useState('/activity');
   const [savingSite, setSavingSite] = useState(false);
 
@@ -912,6 +917,34 @@ export const AdminPage: React.FC = () => {
       setOverview((prev) => (prev ? { ...prev, giftCodes: res.giftCodes! } : prev));
     }
     showToast('Gift code deleted', 'info');
+  };
+
+  const handleResetAllUsers = async () => {
+    if (resetUsersInput.trim() !== 'DELETE_ALL_USERS') {
+      showToast('Type DELETE_ALL_USERS to confirm.', 'error');
+      return;
+    }
+    setResetUsersBusy(true);
+    try {
+      const res = await apiRequest<{ deletedCount?: number }>(
+        '/api/admin/users/reset-all',
+        {
+          method: 'POST',
+          authScope: 'admin',
+          body: JSON.stringify({ confirm: 'DELETE_ALL_USERS' }),
+        }
+      );
+      if (!res.ok) {
+        showToast(res.error || 'Failed to delete users', 'error');
+        return;
+      }
+      setResetUsersOpen(false);
+      setResetUsersInput('');
+      showToast(`Deleted ${res.deletedCount ?? 0} registered user(s). Counts reset to 0.`, 'success');
+      void fetchOverview();
+    } finally {
+      setResetUsersBusy(false);
+    }
   };
 
   const filteredUsers = useMemo(() => {
@@ -2153,8 +2186,21 @@ export const AdminPage: React.FC = () => {
                   className="w-full rounded-xl bg-[#0C1540] border border-[#1E317A] pl-9 pr-3 py-2.5 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-400"
                 />
               </div>
-              <div className="text-xs font-bold text-slate-300">
-                Showing {filteredUsers.length} / {overview?.users.length ?? 0} users
+              <div className="flex items-center gap-2">
+                <div className="text-xs font-bold text-slate-300">
+                  Showing {filteredUsers.length} / {overview?.users.length ?? 0} users
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetUsersInput('');
+                    setResetUsersOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-rose-600/20 border border-rose-500/40 px-2.5 py-1.5 text-[11px] font-bold text-rose-200 hover:bg-rose-600/35 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Delete All Users
+                </button>
               </div>
             </div>
 
@@ -3159,6 +3205,51 @@ export const AdminPage: React.FC = () => {
                       ? 'Confirm Approve'
                       : 'Confirm Reject'
                     : 'Save Note'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete All Users Confirmation Modal */}
+      {resetUsersOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#0C1540] border border-rose-500/50 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center gap-2 text-rose-300">
+              <Trash2 className="w-5 h-5" />
+              <h3 className="text-base font-extrabold">Delete All Registered Users</h3>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              This will permanently delete all registered user accounts, transactions, bets, turnover, and agency commission logs so Registration &amp; Total Deposit counts start fresh from 0. Site settings, banners, admin passcode, and gift codes will be kept.
+            </p>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-300 mb-1">
+                Type <span className="text-rose-300 font-mono">DELETE_ALL_USERS</span> to confirm
+              </label>
+              <input
+                type="text"
+                value={resetUsersInput}
+                onChange={(e) => setResetUsersInput(e.target.value)}
+                placeholder="DELETE_ALL_USERS"
+                className="w-full rounded-xl bg-[#070D29] border border-[#1E317A] px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-rose-400"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={resetUsersBusy}
+                onClick={() => setResetUsersOpen(false)}
+                className="flex-1 py-2.5 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={resetUsersBusy || resetUsersInput.trim() !== 'DELETE_ALL_USERS'}
+                onClick={() => void handleResetAllUsers()}
+                className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold cursor-pointer disabled:opacity-40"
+              >
+                {resetUsersBusy ? 'Deleting...' : 'Confirm Delete All'}
               </button>
             </div>
           </div>

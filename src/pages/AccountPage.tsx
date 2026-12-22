@@ -45,7 +45,7 @@ export const AccountPage: React.FC = () => {
     setBoundBkash,
     language,
     setLanguage,
-    claimDemoBonus,
+    redeemGiftCode,
     refreshBalance,
     logoutUser,
     showToast,
@@ -302,7 +302,7 @@ export const AccountPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setSheet('transactions')}
+              onClick={() => navigate('/transaction-history')}
               className="rounded-xl bg-white border border-slate-200 shadow-sm px-3 py-3 flex items-center gap-2.5 text-left hover:bg-slate-50 active:scale-[0.99] transition-all cursor-pointer"
             >
               <img
@@ -633,28 +633,32 @@ export const AccountPage: React.FC = () => {
       <ModalSheet open={sheet === 'gifts'} onClose={() => setSheet(null)} title="Gift Redemption" tone="light">
         <div className="space-y-3 text-xs">
           <p className="text-slate-600">
-            Enter a demo gift code below (try <span className="font-bold text-[#E60012]">L7GIFT</span>) or
-            open the Activity page to claim daily attendance bonuses.
+            Enter your official Admin gift code below (deposit required before redeeming).
           </p>
           <input
             type="text"
             value={giftCode}
             onChange={(e) => setGiftCode(e.target.value)}
-            placeholder="Enter gift code (e.g. L7GIFT)"
+            placeholder="Enter gift code"
             className="w-full rounded-xl bg-[#F3F6FB] border border-slate-200 px-3 py-2.5 text-sm font-mono-num text-[#061852]"
           />
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => {
-                if (!giftCode.trim()) {
-                  showToast('Enter code L7GIFT first', 'error');
+                const trimmed = giftCode.trim().toUpperCase();
+                if (!trimmed) {
+                  showToast('Please enter a gift code.', 'error');
                   return;
                 }
-                if (claimDemoBonus(50, 'Gift Code Bonus')) {
-                  setGiftCode('');
-                  setSheet(null);
-                }
+                void redeemGiftCode(trimmed).then((res) => {
+                  if (res.ok) {
+                    setGiftCode('');
+                    setSheet(null);
+                  } else {
+                    showToast(res.error || 'Invalid gift code.', 'error');
+                  }
+                });
               }}
               className="py-2.5 rounded-full l7-cta-gradient text-white font-bold cursor-pointer"
             >

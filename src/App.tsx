@@ -28,7 +28,9 @@ import { LiveChatPage } from './pages/LiveChatPage';
 import { NotificationPage } from './pages/NotificationPage';
 import { PromotionPage } from './pages/PromotionPage';
 import { RebatePage } from './pages/RebatePage';
+import { RebateRatioPage } from './pages/RebateRatioPage';
 import { SettingsCenterPage } from './pages/SettingsCenterPage';
+import { TransactionHistoryPage } from './pages/TransactionHistoryPage';
 import { SuperAcePage } from './pages/SuperAcePage';
 import { SuperJackpotPage } from './pages/SuperJackpotPage';
 import { TrxWinGoPage } from './pages/TrxWinGoPage';
@@ -202,6 +204,8 @@ const AppRouterInner: React.FC = () => {
         <Route path="/activity-award" element={<ActivityAwardPage />} />
         <Route path="/super-jackpot" element={<SuperJackpotPage />} />
         <Route path="/rebate" element={<RebatePage />} />
+        <Route path="/rebate-ratio" element={<RebateRatioPage />} />
+        <Route path="/transaction-history" element={<TransactionHistoryPage />} />
         <Route path="/settings" element={<SettingsCenterPage />} />
         <Route path="/notifications" element={<NotificationPage />} />
         <Route path="/account" element={<AccountPage />} />

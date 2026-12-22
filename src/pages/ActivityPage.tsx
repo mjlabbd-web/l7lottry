@@ -33,7 +33,7 @@ const ACTIVITY_BONUS_BANNERS = [
 
 export const ActivityPage: React.FC = () => {
   const navigate = useNavigate();
-  const { todayBonus, totalBonus, claimDemoBonus, showToast } = usePlatform();
+  const { todayBonus, totalBonus, claimDemoBonus, redeemGiftCode, showToast } = usePlatform();
 
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [giftModalOpen, setGiftModalOpen] = useState(false);
@@ -41,18 +41,28 @@ export const ActivityPage: React.FC = () => {
   const [bannerSheet, setBannerSheet] = useState<
     null | 'ads-fund' | 'wingo-6wins' | 'loss-bonus' | 'weekly-bonus'
   >(null);
-  const [giftCode, setGiftCode] = useState('L7GIFT88');
+  const [giftCode, setGiftCode] = useState('');
+  const [giftBusy, setGiftBusy] = useState(false);
   const [checkedInToday, setCheckedInToday] = useState(false);
 
-  const handleGiftRedeem = (e: React.FormEvent) => {
+  const handleGiftRedeem = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!giftCode.trim()) {
-      showToast('Enter a demo gift code (try L7GIFT88).', 'error');
+    const trimmed = giftCode.trim().toUpperCase();
+    if (!trimmed) {
+      showToast('Please enter a valid gift code.', 'error');
       return;
     }
-    const ok = claimDemoBonus(50, `Gift Code (${giftCode.toUpperCase()})`);
-    if (ok) {
-      setGiftModalOpen(false);
+    setGiftBusy(true);
+    try {
+      const res = await redeemGiftCode(trimmed);
+      if (res.ok) {
+        setGiftCode('');
+        setGiftModalOpen(false);
+      } else {
+        showToast(res.error || 'Failed to redeem gift code.', 'error');
+      }
+    } finally {
+      setGiftBusy(false);
     }
   };
 
@@ -257,9 +267,10 @@ export const ActivityPage: React.FC = () => {
           />
           <button
             type="submit"
-            className="w-full py-2.5 rounded-full l7-cta-gradient text-white text-sm font-bold cursor-pointer"
+            disabled={giftBusy}
+            className="w-full py-2.5 rounded-full l7-cta-gradient text-white text-sm font-bold cursor-pointer disabled:opacity-60"
           >
-            Receive ৳50.00 Demo Gift
+            {giftBusy ? 'Checking...' : 'Redeem Gift Code'}
           </button>
         </form>
       </ModalSheet>

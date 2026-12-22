@@ -1,66 +1,60 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Check, ChevronLeft, Film, Gamepad2, LayoutGrid } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { usePlatform } from '../context/PlatformContext';
+import { apiRequest } from '../services/apiClient';
+import type { PromotionSummaryPayload } from '../../rebateEngine';
 
 type RebateCategory = 'All' | 'Lottery' | 'Casino' | 'Slots';
 
-const INITIAL_REBATE_HISTORY = [
-  {
-    id: 'rb-1',
-    category: 'Lottery',
-    time: '2026-12-12 00:04:56',
-    status: 'Completed',
-    bettingRebate: 161,
-    rate: '0.2%',
-    amount: 0.32,
-  },
-  {
-    id: 'rb-2',
-    category: 'Lottery',
-    time: '2026-12-11 23:02:39',
-    status: 'Completed',
-    bettingRebate: 762,
-    rate: '0.2%',
-    amount: 1.52,
-  },
-];
-
 export const RebatePage: React.FC = () => {
   const navigate = useNavigate();
-  const { bets, claimDemoBonus, showToast } = usePlatform();
+  const { user, hasDeposited, totalDepositAmount, applyServerUserSnapshot, showToast } = usePlatform();
 
   const [category, setCategory] = useState<RebateCategory>('All');
-  const [claimedTotal, setClaimedTotal] = useState(26.28);
-  const [todayRebate, setTodayRebate] = useState(0);
-  const [history, setHistory] = useState(INITIAL_REBATE_HISTORY);
-  const [claimedFromBets, setClaimedFromBets] = useState(0);
+  const [summary, setSummary] = useState<PromotionSummaryPayload | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  const betVolume = bets.reduce((acc, b) => acc + b.amount, 0);
-  const claimable = Math.max(0, Number(((betVolume - claimedFromBets) * 0.006).toFixed(2)));
+  const loadSummary = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const res = await apiRequest<{
+        summary?: PromotionSummaryPayload;
+        user?: typeof user;
+        settledNow?: boolean;
+      }>('/api/promotion/summary', { authScope: 'user' });
+      if (res.ok && res.summary) {
+        setSummary(res.summary);
+        if (res.settledNow && res.user) {
+          applyServerUserSnapshot(res.user);
+        }
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [user, applyServerUserSnapshot]);
 
-  const handleOneClickRebate = () => {
-    if (claimable <= 0) {
-      showToast('Place bets first to accumulate real-time rebate!', 'info');
+  useEffect(() => {
+    void loadSummary();
+  }, [loadSummary]);
+
+  const pendingRebate = Number(summary?.pendingCommission ?? 0);
+  const todayRebate = Number(summary?.todayCommission ?? 0);
+  const totalRebate = Number(summary?.settledCommission ?? 0);
+  const history = summary?.settlementHistory ?? [];
+  const rateLabel = summary?.rateLabels?.[0] ?? '0.6%';
+
+  const handleRefreshRebate = () => {
+    if (!hasDeposited || totalDepositAmount <= 0) {
+      showToast('ডিপোজিট সম্পূর্ণ না করা পর্যন্ত কোনো রিবেট বা বোনাস ক্রেডিট হবে না।', 'error');
       return;
     }
-    const ok = claimDemoBonus(claimable, 'One-Click Rebate');
-    if (ok) {
-      setClaimedFromBets(betVolume);
-      setTodayRebate((v) => Number((v + claimable).toFixed(2)));
-      setClaimedTotal((v) => Number((v + claimable).toFixed(2)));
-      setHistory((prev) => [
-        {
-          id: `rb-${Date.now()}`,
-          category: category === 'All' ? 'Lottery' : category,
-          time: new Date().toISOString().slice(0, 19).replace('T', ' '),
-          status: 'Completed',
-          bettingRebate: Math.round(betVolume),
-          rate: '0.6%',
-          amount: claimable,
-        },
-        ...prev,
-      ]);
+    void loadSummary();
+    if (pendingRebate <= 0) {
+      showToast('Rebate auto-credits every 12 hours based on team betting volume.', 'info');
+    } else {
+      showToast('Pending rebate will auto-credit on the next 12-hour cycle.', 'info');
     }
   };
 
@@ -77,7 +71,13 @@ export const RebatePage: React.FC = () => {
             <ChevronLeft className="w-5 h-5 stroke-[2.75] text-white -ml-0.5" />
           </button>
           <h1 className="text-[17px] font-medium text-white">Rebate</h1>
-          <span className="w-[38px]" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={() => navigate('/rebate-ratio')}
+            className="text-[12px] font-semibold text-white/95 hover:text-white underline underline-offset-2 cursor-pointer"
+          >
+            Ratio
+          </button>
         </div>
       </header>
 
@@ -112,8 +112,13 @@ export const RebatePage: React.FC = () => {
 
         {/* All-Total Betting Rebate Summary Card */}
         <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm space-y-3">
-          <div className="text-[15px] font-bold text-[#061852]">
-            {category}-Total betting rebate
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[15px] font-bold text-[#061852]">
+              {category}-Total betting rebate
+            </div>
+            <span className="rounded-md bg-[#061852] px-2 py-0.5 text-[11px] font-bold text-white">
+              {summary?.rebateLabel ?? 'L0'} · {rateLabel}
+            </span>
           </div>
 
           <div>
@@ -121,7 +126,7 @@ export const RebatePage: React.FC = () => {
               <span className="w-4 h-4 rounded-full bg-[#E60012] text-white flex items-center justify-center">
                 <Check className="w-2.5 h-2.5 stroke-[3]" />
               </span>
-              <span>Real-time count</span>
+              <span>12h Auto-Settlement · Live Count</span>
             </span>
           </div>
 
@@ -134,47 +139,50 @@ export const RebatePage: React.FC = () => {
               className="w-7 h-7 object-contain"
             />
             <span className="text-[22px] font-extrabold text-[#D97706] font-mono-num">
-              {claimable.toFixed(2)}
+              {pendingRebate.toFixed(4)}
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => navigate('/vip')}
-            className="w-full rounded-md bg-[#F3F6FB] border border-slate-200 px-3 py-2 text-left text-[12px] text-slate-600 hover:text-[#061852] cursor-pointer"
-          >
-            Upgrade VIP level to increase rebate rate
-          </button>
+          {!hasDeposited || totalDepositAmount <= 0 ? (
+            <div className="w-full rounded-md bg-rose-50 border border-rose-200 px-3 py-2 text-[12px] font-semibold text-[#E60012]">
+              ডিপোজিট সম্পূর্ণ না করা পর্যন্ত রিবেট/কমিশন ব্যালেন্সে যোগ হবে না।
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigate('/rebate-ratio')}
+              className="w-full rounded-md bg-[#F3F6FB] border border-slate-200 px-3 py-2 text-left text-[12px] text-slate-600 hover:text-[#061852] cursor-pointer"
+            >
+              View 6-level rebate commission ratio (L0–L6)
+            </button>
+          )}
 
           <div className="grid grid-cols-2 gap-2.5">
             <div className="rounded-lg bg-[#F3F6FB] border border-slate-200 p-3 space-y-1">
               <div className="text-[12px] text-slate-500">Today rebate</div>
               <div className="text-[17px] font-bold text-[#061852] font-mono-num">
-                {todayRebate}
+                {todayRebate.toFixed(4)}
               </div>
             </div>
             <div className="rounded-lg bg-[#F3F6FB] border border-slate-200 p-3 space-y-1">
-              <div className="text-[12px] text-slate-500">Total rebate</div>
+              <div className="text-[12px] text-slate-500">Total settled</div>
               <div className="text-[17px] font-bold text-[#061852] font-mono-num">
-                {claimedTotal.toFixed(2)}
+                {totalRebate.toFixed(2)}
               </div>
             </div>
           </div>
 
           <div className="text-[12px] text-slate-500">
-            Automatic code washing at 01:00:00 every morning
+            Automatic 6-level commission payout every 12 hours to deposited accounts
           </div>
 
           <button
             type="button"
-            onClick={handleOneClickRebate}
-            className={`w-full py-3 rounded-full text-[15px] font-semibold transition-all cursor-pointer ${
-              claimable > 0
-                ? 'l7-cta-gradient text-white shadow-md hover:opacity-95'
-                : 'bg-slate-200 border border-slate-300 text-slate-500'
-            }`}
+            disabled={loading}
+            onClick={handleRefreshRebate}
+            className="w-full py-3 rounded-full text-[15px] font-semibold transition-all cursor-pointer l7-cta-gradient text-white shadow-md hover:opacity-95 disabled:opacity-60"
           >
-            One-Click Rebate
+            {loading ? 'Refreshing...' : 'Sync Rebate Status'}
           </button>
         </div>
 
@@ -185,51 +193,55 @@ export const RebatePage: React.FC = () => {
             <h2 className="text-[16px] font-bold text-[#061852]">Rebate history</h2>
           </div>
 
-          {history.map((item) => (
-            <div
-              key={item.id}
-              className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm space-y-3"
-            >
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-                <div>
-                  <div className="text-[15px] font-bold text-[#061852]">{item.category}</div>
-                  <div className="text-[12px] text-slate-500 font-mono-num mt-0.5">{item.time}</div>
-                </div>
-                <span className="text-[14px] font-semibold text-[#059669]">{item.status}</span>
-              </div>
-
-              <div className="relative pl-6 space-y-2 text-[13.5px]">
-                <span
-                  className="pointer-events-none absolute left-[7px] top-2.5 bottom-2.5 border-l border-dashed border-slate-300"
-                  aria-hidden="true"
-                />
-
-                <div className="relative flex items-center justify-between">
-                  <span className="absolute -left-6 w-3.5 h-3.5 rounded-full border border-[#061852] bg-white flex items-center justify-center">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#061852]" />
-                  </span>
-                  <span className="text-slate-500">Betting rebate</span>
-                  <span className="font-mono-num text-[#061852] font-semibold">{item.bettingRebate}</span>
-                </div>
-
-                <div className="relative flex items-center justify-between">
-                  <span className="absolute -left-6 w-3.5 h-3.5 rounded-full border border-[#E60012] bg-white flex items-center justify-center">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#E60012]" />
-                  </span>
-                  <span className="text-slate-500">Rebate rate</span>
-                  <span className="font-mono-num text-[#E60012] font-semibold">{item.rate}</span>
-                </div>
-
-                <div className="relative flex items-center justify-between">
-                  <span className="absolute -left-6 w-3.5 h-3.5 rounded-full border border-[#D97706] bg-white flex items-center justify-center">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#D97706]" />
-                  </span>
-                  <span className="text-slate-500">Rebate amount</span>
-                  <span className="font-mono-num text-[#D97706] font-bold">{item.amount.toFixed(2)}</span>
-                </div>
-              </div>
+          {history.length === 0 ? (
+            <div className="rounded-xl bg-white border border-slate-200 p-6 text-center text-[13px] text-slate-500 shadow-sm">
+              No settled rebate payouts yet. Invite members and complete a deposit to receive automatic 12-hour payouts.
             </div>
-          ))}
+          ) : (
+            history.map((item) => (
+              <div
+                key={item.id}
+                className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm space-y-3"
+              >
+                <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                  <div>
+                    <div className="text-[15px] font-bold text-[#061852]">12h Auto Rebate</div>
+                    <div className="text-[12px] text-slate-500 font-mono-num mt-0.5">
+                      {item.periodLabel}
+                    </div>
+                  </div>
+                  <span className="text-[14px] font-semibold text-[#059669]">Completed</span>
+                </div>
+
+                <div className="relative pl-6 space-y-2 text-[13.5px]">
+                  <span
+                    className="pointer-events-none absolute left-[7px] top-2.5 bottom-2.5 border-l border-dashed border-slate-300"
+                    aria-hidden="true"
+                  />
+
+                  <div className="relative flex items-center justify-between">
+                    <span className="absolute -left-6 w-3.5 h-3.5 rounded-full border border-[#061852] bg-white flex items-center justify-center">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#061852]" />
+                    </span>
+                    <span className="text-slate-500">Levels included</span>
+                    <span className="font-mono-num text-[#061852] font-semibold text-[12px]">
+                      {Object.keys(item.levelBreakdown || {}).join(', ') || 'L1'}
+                    </span>
+                  </div>
+
+                  <div className="relative flex items-center justify-between">
+                    <span className="absolute -left-6 w-3.5 h-3.5 rounded-full border border-[#D97706] bg-white flex items-center justify-center">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#D97706]" />
+                    </span>
+                    <span className="text-slate-500">Rebate amount</span>
+                    <span className="font-mono-num text-[#D97706] font-bold">
+                      ৳{Number(item.amount || 0).toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

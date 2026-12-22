@@ -508,6 +508,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const data = JSON.parse((ev as MessageEvent).data) as { user?: DemoUser };
           if (data.user && userRef.current?.id === data.user.id) {
             applyServerUserSnapshot(data.user);
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new Event('l7:user-sync'));
+            }
             if (data.user.isBanned) {
               showToast('Your account has been banned by admin.', 'error');
             }
@@ -1869,8 +1872,8 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const claimDemoBonus = useCallback(
     (amount: number, label: string): boolean => {
-      if (!hasDeposited) {
-        showToast('Please deposit first! Bonuses cannot be claimed before making a deposit.', 'error');
+      if (!hasDeposited || totalDepositAmount <= 0) {
+        showToast('ডিপোজিট সম্পূর্ণ না করা পর্যন্ত কোনো বোনাস নেওয়া যাবে না।', 'error');
         return false;
       }
       setBalance((prev) => Number((prev + amount).toFixed(2)));
@@ -1884,14 +1887,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           amount,
           status: TransactionStatus.COMPLETED,
           timestamp: 'Just now',
-          note: `Simulated bonus claim: ${label}`,
+          note: `Bonus claim: ${label}`,
         },
         ...prev,
       ]);
       showToast(`Claimed ৳${amount.toFixed(2)} ${label}!`, 'success');
       return true;
     },
-    [hasDeposited, showToast]
+    [hasDeposited, totalDepositAmount, showToast]
   );
 
   const redeemGiftCode = useCallback(

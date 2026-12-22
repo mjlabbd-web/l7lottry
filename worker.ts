@@ -10,6 +10,13 @@ import {
   evaluateServerLotterySettlement,
   generateHardLotteryDraw,
 } from './lotteryEngine.ts';
+import {
+  COMMISSION_SETTLEMENT_INTERVAL_MS,
+  type AgencyCommissionState,
+  buildPromotionSummary,
+  computeAgencySettlements,
+  createEmptyLedgerState,
+} from './rebateEngine.ts';
 
 // =====================================================================
 // Cloudflare Workers Full-Stack API Entry (Supabase-Backed)
@@ -1337,29 +1344,69 @@ export default {
         );
       }
 
-      const id = String(100000 + safeRandomInt(900000));
       const nowIso = new Date().toISOString();
-      const newUser: UserRow = {
-        id,
-        username: `User${id}`,
-        phone,
-        password_hash: await hashPassword(password),
-        vip_level: 0,
-        exp: 0,
-        invite_code: `L7${id}${100 + safeRandomInt(900)}`,
-        referred_by: inviteCodeRaw || site.defaultInviteCode || null,
-        balance: 0,
-        total_deposit: 0,
-        total_withdraw: 0,
-        has_deposited: false,
-        is_banned: false,
-        ban_reason: null,
-        last_login_at: nowIso,
-        created_at: nowIso,
-      };
+      const passwordHash = await hashPassword(password);
+      let newUser: UserRow | null = null;
+      let insertError: { message: string; code?: string } | null = null;
 
-      const { error } = await supa.from('l7_users').insert(newUser);
-      if (error) return json({ ok: false, error: error.message }, 500);
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const candidateId =
+          attempt >= 5
+            ? String(10000000 + safeRandomInt(90000000))
+            : String(100000 + safeRandomInt(9000000));
+        const candidateInvite = `L7${candidateId}${
+          attempt >= 3 ? 1000 + safeRandomInt(9000) : 100 + safeRandomInt(900)
+        }`;
+        const { data: clash } = await supa
+          .from('l7_users')
+          .select('id')
+          .or(`id.eq.${candidateId},invite_code.eq.${candidateInvite}`)
+          .limit(1);
+        if (clash && clash.length > 0) continue;
+
+        const rawReferrer = inviteCodeRaw || site.defaultInviteCode || null;
+        const safeReferrer =
+          rawReferrer &&
+          rawReferrer.toUpperCase() !== candidateInvite.toUpperCase() &&
+          rawReferrer !== candidateId
+            ? rawReferrer
+            : null;
+
+        const candidate: UserRow = {
+          id: candidateId,
+          username: `User${candidateId}`,
+          phone,
+          password_hash: passwordHash,
+          vip_level: 0,
+          exp: 0,
+          invite_code: candidateInvite,
+          referred_by: safeReferrer,
+          balance: 0,
+          total_deposit: 0,
+          total_withdraw: 0,
+          has_deposited: false,
+          is_banned: false,
+          ban_reason: null,
+          last_login_at: nowIso,
+          created_at: nowIso,
+        };
+        const { error } = await supa.from('l7_users').insert(candidate);
+        if (!error) {
+          newUser = candidate;
+          insertError = null;
+          break;
+        }
+        insertError = error;
+        if (error.code !== '23505') break;
+      }
+
+      if (!newUser) {
+        return json(
+          { ok: false, error: insertError?.message || 'Could not generate unique account ID. Please retry.' },
+          500
+        );
+      }
+      const id = newUser.id;
 
       ipRegistry[id] = {
         ip: clientIp,
@@ -1487,9 +1534,131 @@ export default {
     }
 
     // =====================================================================
+    // Promotion / 6-Level Referral & 12h Auto-Commission Summary Route
+    // =====================================================================
+    if (pathname === '/api/promotion/summary' && request.method === 'GET') {
+      const auth = await getAuthUser(request, env, supa);
+      if (!auth || !supa) return json({ ok: false, error: 'Please sign in first.' }, 401);
+      const user = auth.user;
+      if (user.is_banned && !auth.session.impersonatedByAdmin) {
+        return json({ ok: false, error: user.ban_reason || 'Your account is banned.' }, 403);
+      }
+
+      const [usersRes, txRes, betRes, rawLedger] = await Promise.all([
+        supa.from('l7_users').select('id, username, phone, invite_code, referred_by, balance, total_deposit, has_deposited, created_at'),
+        supa.from('l7_transactions').select('id, user_id, type, method, amount, received_amount, status, created_at').order('created_at', { ascending: false }).limit(1500),
+        supa.from('l7_bets').select('id, user_id, amount, created_at').order('created_at', { ascending: false }).limit(1500),
+        getStateKey<AgencyCommissionState | null>(supa, 'agency_commission_state', null),
+      ]);
+
+      const now = Date.now();
+      let ledger: AgencyCommissionState = rawLedger && typeof rawLedger.lastRunAt === 'number'
+        ? rawLedger
+        : createEmptyLedgerState(now);
+
+      const normUsers = (usersRes.data || []).map((u) => ({
+        id: String(u.id),
+        username: String(u.username || ''),
+        phone: String(u.phone || ''),
+        inviteCode: String(u.invite_code || ''),
+        referredBy: u.referred_by ? String(u.referred_by) : null,
+        totalDeposit: Number(u.total_deposit || 0),
+        hasDeposited: Boolean(u.has_deposited),
+        createdAt: String(u.created_at || ''),
+      }));
+      const normTxs = (txRes.data || []).map((t) => ({
+        id: String(t.id),
+        userId: String(t.user_id),
+        type: String(t.type),
+        method: String(t.method || ''),
+        amount: Number(t.amount || 0),
+        receivedAmount: t.received_amount !== null && t.received_amount !== undefined ? Number(t.received_amount) : undefined,
+        status: String(t.status || ''),
+        timestamp: formatTs(t.created_at),
+      }));
+      const normBets = (betRes.data || []).map((b) => ({
+        id: String(b.id),
+        userId: String(b.user_id),
+        amount: Number(b.amount || 0),
+        timestamp: formatTs(b.created_at),
+      }));
+
+      let updatedCurrentUser: UserRow | null = null;
+      if (!rawLedger) {
+        await setStateKey(supa, 'agency_commission_state', ledger);
+      } else if (now - Number(ledger.lastRunAt || 0) >= COMMISSION_SETTLEMENT_INTERVAL_MS) {
+        const { payouts, nextState } = computeAgencySettlements(
+          normUsers,
+          normTxs,
+          normBets,
+          ledger,
+          now,
+          () => makeOrderNo('REB')
+        );
+        ledger = nextState;
+        await setStateKey(supa, 'agency_commission_state', ledger);
+
+        for (const p of payouts) {
+          const { data: agent } = await supa
+            .from('l7_users')
+            .select('*')
+            .eq('id', p.userId)
+            .maybeSingle();
+          if (!agent || !agent.has_deposited || Number(agent.total_deposit || 0) <= 0) continue;
+          const nextBal = Number((Number(agent.balance) + p.amount).toFixed(2));
+          await supa.from('l7_users').update({ balance: nextBal }).eq('id', p.userId);
+          const levelSummary = Object.entries(p.levelBreakdown)
+            .map(([k, v]) => `${k}: ৳${Number(v).toFixed(2)}`)
+            .join(', ');
+          await supa.from('l7_transactions').insert({
+            id: p.id,
+            user_id: p.userId,
+            type: 'Bonus',
+            method: 'One-Click rebate',
+            amount: p.amount,
+            status: 'Completed',
+            note: `12h Auto Rebate Commission (${p.periodLabel})${levelSummary ? ` · ${levelSummary}` : ''}`,
+          });
+          if (p.userId === user.id) {
+            updatedCurrentUser = { ...(agent as UserRow), balance: nextBal };
+          }
+        }
+        if (payouts.length > 0) await bumpAdminTick(supa);
+      }
+
+      const summary = buildPromotionSummary(user.id, normUsers, normTxs, normBets, ledger, now);
+      let safeUser = undefined;
+      if (updatedCurrentUser) {
+        const [turnoverMap, cardsMap, vipMap, fdbMap] = await Promise.all([
+          getTurnoverMap(supa),
+          getBankCardsMapW(supa),
+          getVipClaimsMapW(supa),
+          getFirstDepositBonusesMapW(supa),
+        ]);
+        safeUser = toSafeUser(
+          updatedCurrentUser,
+          calcTurnover(turnoverMap, user.id),
+          cardsMap[user.id] || [],
+          vipMap[user.id] || {},
+          fdbMap[user.id] || null
+        );
+      }
+      return json({
+        ok: true,
+        summary,
+        user: safeUser,
+        settledNow: Boolean(updatedCurrentUser),
+      });
+    }
+
+    // =====================================================================
     // User Wallet & Bets Routes
     // =====================================================================
-    if (pathname.startsWith('/api/wallet/') || pathname.startsWith('/api/bets/')) {
+    if (
+      pathname.startsWith('/api/wallet/') ||
+      pathname.startsWith('/api/bets/') ||
+      pathname.startsWith('/api/vip/')
+    ) {
       const auth = await getAuthUser(request, env, supa);
       if (!auth || !supa) return json({ ok: false, error: 'Please sign in first.' }, 401);
       const user = auth.user;
@@ -1676,6 +1845,9 @@ export default {
           getBankCardsMapW(supa),
           getVipClaimsMapW(supa),
         ]);
+        if (!user.has_deposited || Number(user.total_deposit || 0) <= 0) {
+          return json({ ok: false, error: 'উত্তোলনের আগে ডিপোজিট সম্পূর্ণ করুন।' }, 400);
+        }
         const cards = Array.isArray(cardsMap[user.id]) ? cardsMap[user.id] : [];
         if (cards.length === 0) {
           return json({ ok: false, error: 'উত্তোলনের আগে ব্যাংক কার্ড সেটআপ করুন।' }, 400);
@@ -1813,7 +1985,7 @@ export default {
 
       if (pathname === '/api/bets/wingo' && request.method === 'POST') {
         if (!site.wingoEnabled) return json({ ok: false, error: 'WinGo is paused by admin.' }, 403);
-        if (!user.has_deposited) return json({ ok: false, error: 'Please deposit first.' }, 400);
+        if (!user.has_deposited || Number(user.total_deposit || 0) <= 0) return json({ ok: false, error: 'Please deposit first.' }, 400);
         const mode = String(body.mode || '30s') as WinGoMode;
         const period = String(body.period || '').trim();
         const selection = String(body.selection || '').slice(0, 20);
@@ -1857,7 +2029,7 @@ export default {
 
       if (pathname === '/api/bets/lottery' && request.method === 'POST') {
         if (!site.wingoEnabled) return json({ ok: false, error: 'Lottery games are paused by admin.' }, 403);
-        if (!user.has_deposited) return json({ ok: false, error: 'Please deposit first.' }, 400);
+        if (!user.has_deposited || Number(user.total_deposit || 0) <= 0) return json({ ok: false, error: 'Please deposit first.' }, 400);
         const game = String(body.game || '') as LotteryGameType;
         const mode = String(body.mode || '1m') as LotteryInterval;
         const period = String(body.period || '').trim();
@@ -1909,7 +2081,7 @@ export default {
       }
 
       if (pathname === '/api/bets/sync-tx' && request.method === 'POST') {
-        if (!user.has_deposited) {
+        if (!user.has_deposited || Number(user.total_deposit || 0) <= 0) {
           return json({ ok: false, error: 'Please make a deposit before playing.' }, 403);
         }
         const kind = String(body.kind || '');
@@ -2620,6 +2792,37 @@ export default {
         await setStateKey(supa, 'gift_codes', { codes });
         await bumpAdminTick(supa);
         return json({ ok: true, giftCodes: codes });
+      }
+
+      // ---- Admin Reset All Registered Users (keeps site settings, banners, admin auth & gift codes) ----
+      if (pathname === '/api/admin/users/reset-all' && request.method === 'POST') {
+        const confirm = String(body.confirm || '').trim();
+        if (confirm !== 'DELETE_ALL_USERS') {
+          return json({ ok: false, error: 'Confirmation phrase DELETE_ALL_USERS is required.' }, 400);
+        }
+        const { count } = await supa
+          .from('l7_users')
+          .select('id', { count: 'exact', head: true });
+        await supa.from('l7_bets').delete().neq('id', '__none__');
+        await supa.from('l7_transactions').delete().neq('id', '__none__');
+        await supa.from('l7_users').delete().neq('id', '__none__');
+        const giftState = await getStateKey<{ codes?: GiftCodeRecord[] }>(supa, 'gift_codes', { codes: [] });
+        const resetCodes = (Array.isArray(giftState.codes) ? giftState.codes : []).map((g) => ({
+          ...g,
+          usedBy: [],
+        }));
+        await Promise.all([
+          setStateKey(supa, 'user_turnover', {}),
+          setStateKey(supa, 'bank_cards', {}),
+          setStateKey(supa, 'vip_claims', {}),
+          setStateKey(supa, 'first_deposit_bonuses', {}),
+          setStateKey(supa, 'agency_commission_state', createEmptyLedgerState()),
+          setStateKey(supa, 'ip_registry', {}),
+          setStateKey(supa, 'active_stakes', {}),
+          setStateKey(supa, 'gift_codes', { codes: resetCodes }),
+          bumpAdminTick(supa),
+        ]);
+        return json({ ok: true, deletedCount: Number(count || 0) });
       }
     }
 

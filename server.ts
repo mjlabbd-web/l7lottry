@@ -16,6 +16,13 @@ import {
   evaluateServerLotterySettlement,
   generateHardLotteryDraw,
 } from './lotteryEngine.ts';
+import {
+  COMMISSION_SETTLEMENT_INTERVAL_MS,
+  type AgencyCommissionState,
+  buildPromotionSummary,
+  computeAgencySettlements,
+  createEmptyLedgerState,
+} from './rebateEngine.ts';
 
 dotenv.config();
 
@@ -208,6 +215,7 @@ interface StoreSnapshot {
   bankCards: Record<string, BankCardEntry[]>;
   vipClaims: Record<string, VipClaimsMap>;
   firstDepositBonuses: Record<string, FirstDepositBonusRecord>;
+  agencyCommission: AgencyCommissionState;
   ipRegistry: Record<string, IpRegistryEntry>;
   activeStakes: Record<string, ActiveStakeEntry>;
   users: StoredUser[];
@@ -687,6 +695,7 @@ function createInitialStore(): StoreSnapshot {
     bankCards: {},
     vipClaims: {},
     firstDepositBonuses: {},
+    agencyCommission: createEmptyLedgerState(),
     ipRegistry: {},
     activeStakes: {},
     users: [],
@@ -768,6 +777,8 @@ async function hydrateFromSupabase() {
           store.vipClaims = row.value as Record<string, VipClaimsMap>;
         } else if (row.key === 'first_deposit_bonuses' && row.value) {
           store.firstDepositBonuses = row.value as Record<string, FirstDepositBonusRecord>;
+        } else if (row.key === 'agency_commission_state' && row.value) {
+          store.agencyCommission = row.value as AgencyCommissionState;
         } else if (row.key === 'admin_auth' && row.value && typeof (row.value as { hash?: string }).hash === 'string') {
           store.adminPasswordHash = (row.value as { hash: string }).hash;
         }
@@ -1177,6 +1188,22 @@ function broadcastUserUpdate(user: StoredUser) {
     if (client.userId === user.id || client.isAdmin) {
       sendSse(client, 'user_updated', { user: safe });
     }
+  }
+}
+
+function notifyUplines(startUser: StoredUser, maxDepth = 6) {
+  const visited = new Set<string>([startUser.id]);
+  let current: StoredUser | undefined = startUser;
+  for (let depth = 1; depth <= maxDepth && current?.referredBy; depth++) {
+    const refUpper: string = current.referredBy.trim().toUpperCase();
+    const rawRef: string = current.referredBy.trim();
+    const parent: StoredUser | undefined = store.users.find(
+      (u) => u.inviteCode.toUpperCase() === refUpper || u.id === rawRef
+    );
+    if (!parent || visited.has(parent.id)) break;
+    visited.add(parent.id);
+    broadcastUserUpdate(parent);
+    current = parent;
   }
 }
 
@@ -1637,10 +1664,27 @@ async function startServer() {
       return;
     }
 
-    let id = String(crypto.randomInt(100000, 999999));
+    let id = String(crypto.randomInt(100000, 9999999));
+    let attempts = 0;
     while (store.users.some((u) => u.id === id)) {
-      id = String(crypto.randomInt(100000, 999999));
+      attempts += 1;
+      id = attempts > 10
+        ? String(crypto.randomInt(10000000, 99999999))
+        : String(crypto.randomInt(100000, 9999999));
     }
+
+    let inviteCode = `L7${id}${crypto.randomInt(100, 999)}`;
+    while (store.users.some((u) => u.inviteCode.toUpperCase() === inviteCode.toUpperCase())) {
+      inviteCode = `L7${id}${crypto.randomInt(1000, 9999)}`;
+    }
+
+    const rawReferrer = inviteCodeRaw || store.site.defaultInviteCode || null;
+    const referredBy =
+      rawReferrer &&
+      rawReferrer.toUpperCase() !== inviteCode.toUpperCase() &&
+      rawReferrer !== id
+        ? rawReferrer
+        : null;
 
     const nowIso = new Date().toISOString();
     const newUser: StoredUser = {
@@ -1650,8 +1694,8 @@ async function startServer() {
       passwordHash: hashPassword(password),
       vipLevel: 0,
       exp: 0,
-      inviteCode: `L7${id}${crypto.randomInt(100, 999)}`,
-      referredBy: inviteCodeRaw || store.site.defaultInviteCode || null,
+      inviteCode,
+      referredBy,
       balance: 0,
       totalDeposit: 0,
       totalWithdraw: 0,
@@ -1675,6 +1719,9 @@ async function startServer() {
 
     const token = signToken({ sub: newUser.id, role: 'user' });
     setSessionCookie(res, 'l7_user_session', token, 60 * 60 * 24 * 7, req);
+
+    // Notify all uplines (up to 6 levels) live so Promotion/Agency updates instantly
+    notifyUplines(newUser, 6);
 
     broadcastAdminRefresh();
     res.status(201).json({
@@ -1927,6 +1974,86 @@ async function startServer() {
     res.json({ ok: true, bonus: tier.bonus, user: toSafeUser(user), transaction: tx });
   });
 
+  // ---- 6-Level Promotion Summary & 12-Hour Automatic Commission Settlement ----
+  function runAgencyCommissionSettlementIfDue(force = false): boolean {
+    if (!store.agencyCommission) {
+      store.agencyCommission = createEmptyLedgerState();
+    }
+    const now = Date.now();
+    const lastRun = Number(store.agencyCommission.lastRunAt || 0);
+    if (!force && now - lastRun < COMMISSION_SETTLEMENT_INTERVAL_MS) {
+      return false;
+    }
+    const { payouts, nextState } = computeAgencySettlements(
+      store.users,
+      store.transactions,
+      store.bets,
+      store.agencyCommission,
+      now,
+      () => makeOrderNo('REB')
+    );
+    store.agencyCommission = nextState;
+
+    for (const p of payouts) {
+      const agent = store.users.find((u) => u.id === p.userId);
+      if (!agent || !agent.hasDeposited || Number(agent.totalDeposit || 0) <= 0) continue;
+      agent.balance = Number((agent.balance + p.amount).toFixed(2));
+      const levelSummary = Object.entries(p.levelBreakdown)
+        .map(([k, v]) => `${k}: ৳${Number(v).toFixed(2)}`)
+        .join(', ');
+      const tx: StoredTransaction = {
+        id: p.id,
+        userId: agent.id,
+        type: 'Bonus',
+        method: 'One-Click rebate',
+        amount: p.amount,
+        status: 'Completed',
+        timestamp: formatNowTs(),
+        note: `12h Auto Rebate Commission (${p.periodLabel})${levelSummary ? ` · ${levelSummary}` : ''}`,
+      };
+      store.transactions.unshift(tx);
+      void syncUserToSupabase(agent);
+      void syncTxToSupabase(tx);
+      broadcastUserUpdate(agent);
+    }
+
+    scheduleLocalSave();
+    void syncPlatformKeyToSupabase('agency_commission_state', store.agencyCommission);
+    if (payouts.length > 0) {
+      void syncPlatformKeyToSupabase('admin_tick', { at: Date.now() });
+      broadcastAdminRefresh();
+    }
+    return payouts.length > 0;
+  }
+
+  // Background check every 10 minutes for due 12-hour commission payouts
+  setInterval(() => {
+    try {
+      runAgencyCommissionSettlementIfDue(false);
+    } catch (err) {
+      console.warn('Agency commission settlement error:', err);
+    }
+  }, 10 * 60 * 1000);
+
+  app.get('/api/promotion/summary', requireUser, (req, res) => {
+    const user = (req as Request & { authUser: StoredUser }).authUser;
+    const paidAny = runAgencyCommissionSettlementIfDue(false);
+    const summary = buildPromotionSummary(
+      user.id,
+      store.users,
+      store.transactions,
+      store.bets,
+      store.agencyCommission || createEmptyLedgerState(),
+      Date.now()
+    );
+    res.json({
+      ok: true,
+      summary,
+      user: paidAny ? toSafeUser(user) : undefined,
+      settledNow: paidAny,
+    });
+  });
+
   app.post('/api/wallet/withdraw', requireUser, (req, res) => {
     if (!store.site.withdrawalsEnabled) {
       res.status(403).json({ ok: false, error: 'Withdrawals are temporarily paused by admin.' });
@@ -1939,6 +2066,13 @@ async function startServer() {
 
     if (!Number.isFinite(amount) || amount <= 0) {
       res.status(400).json({ ok: false, error: 'Enter a valid withdrawal amount.' });
+      return;
+    }
+    if (!user.hasDeposited || Number(user.totalDeposit || 0) <= 0) {
+      res.status(400).json({
+        ok: false,
+        error: 'উত্তোলনের আগে ডিপোজিট সম্পূর্ণ করুন।',
+      });
       return;
     }
     const cards = getBankCards(user.id);
@@ -2084,7 +2218,7 @@ async function startServer() {
       return;
     }
     const user = (req as Request & { authUser: StoredUser }).authUser;
-    if (!user.hasDeposited) {
+    if (!user.hasDeposited || Number(user.totalDeposit || 0) <= 0) {
       res.status(400).json({ ok: false, error: 'Please make a deposit first before placing any bet.' });
       return;
     }
@@ -2151,7 +2285,7 @@ async function startServer() {
       return;
     }
     const user = (req as Request & { authUser: StoredUser }).authUser;
-    if (!user.hasDeposited) {
+    if (!user.hasDeposited || Number(user.totalDeposit || 0) <= 0) {
       res.status(400).json({ ok: false, error: 'Please make a deposit first before placing any bet.' });
       return;
     }
@@ -2220,7 +2354,7 @@ async function startServer() {
 
   app.post('/api/bets/sync-tx', requireUser, (req, res) => {
     const user = (req as Request & { authUser: StoredUser }).authUser;
-    if (!user.hasDeposited) {
+    if (!user.hasDeposited || Number(user.totalDeposit || 0) <= 0) {
       res.status(403).json({ ok: false, error: 'Please make a deposit before playing.' });
       return;
     }
@@ -2794,6 +2928,8 @@ async function startServer() {
 
       void syncUserToSupabase(owner);
       broadcastUserUpdate(owner);
+      // Push instant Agency/Promotion refresh to all uplines (up to 6 levels)
+      notifyUplines(owner, 6);
     }
 
     // Refund user balance if a pending withdrawal is rejected
@@ -2882,6 +3018,54 @@ async function startServer() {
     void syncPlatformKeyToSupabase('gift_codes', { codes: store.giftCodes });
     broadcastAdminRefresh();
     res.json({ ok: true, giftCodes: store.giftCodes });
+  });
+
+  // ---- Admin Reset All Registered Users (keeps site settings, banners, admin auth & gift codes) ----
+  app.post('/api/admin/users/reset-all', requireAdmin, async (req, res) => {
+    const confirm = String(req.body?.confirm || '').trim();
+    if (confirm !== 'DELETE_ALL_USERS') {
+      res.status(400).json({ ok: false, error: 'Confirmation phrase DELETE_ALL_USERS is required.' });
+      return;
+    }
+    const deletedCount = store.users.length;
+    store.users = [];
+    store.transactions = [];
+    store.bets = [];
+    store.userTurnover = {};
+    store.bankCards = {};
+    store.vipClaims = {};
+    store.firstDepositBonuses = {};
+    store.agencyCommission = createEmptyLedgerState();
+    store.ipRegistry = {};
+    store.activeStakes = {};
+    if (Array.isArray(store.giftCodes)) {
+      store.giftCodes = store.giftCodes.map((g) => ({ ...g, usedBy: [] }));
+    }
+    scheduleLocalSave();
+
+    if (supabaseAdmin) {
+      try {
+        await supabaseAdmin.from('l7_bets').delete().neq('id', '__none__');
+        await supabaseAdmin.from('l7_transactions').delete().neq('id', '__none__');
+        await supabaseAdmin.from('l7_users').delete().neq('id', '__none__');
+        await Promise.all([
+          syncPlatformKeyToSupabase('user_turnover', {}),
+          syncPlatformKeyToSupabase('bank_cards', {}),
+          syncPlatformKeyToSupabase('vip_claims', {}),
+          syncPlatformKeyToSupabase('first_deposit_bonuses', {}),
+          syncPlatformKeyToSupabase('agency_commission_state', store.agencyCommission),
+          syncPlatformKeyToSupabase('ip_registry', {}),
+          syncPlatformKeyToSupabase('active_stakes', {}),
+          syncPlatformKeyToSupabase('gift_codes', { codes: store.giftCodes || [] }),
+          syncPlatformKeyToSupabase('admin_tick', { at: Date.now() }),
+        ]);
+      } catch (err) {
+        console.warn('Supabase reset-all error:', err);
+      }
+    }
+
+    broadcastAdminRefresh();
+    res.json({ ok: true, deletedCount });
   });
 
   // =====================================================================
