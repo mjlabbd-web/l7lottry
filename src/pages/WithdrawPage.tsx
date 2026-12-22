@@ -35,6 +35,7 @@ export const WithdrawPage: React.FC = () => {
   );
   const [amountInput, setAmountInput] = useState<string>('');
   const [spinning, setSpinning] = useState(false);
+  const [successModalOpen, setSuccessModalOpen] = useState(false);
 
   const activeCard = useMemo(
     () => bankCards.find((c) => c.provider === selectedProvider) || bankCards[0] || null,
@@ -78,6 +79,7 @@ export const WithdrawPage: React.FC = () => {
       return;
     }
     setAmountInput('');
+    setSuccessModalOpen(true);
   };
 
   return (
@@ -350,6 +352,108 @@ export const WithdrawPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Withdrawal Request Successful Modal */}
+      {successModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center px-6"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="withdraw-success-title"
+          onClick={() => setSuccessModalOpen(false)}
+        >
+          <div
+            className="relative w-full max-w-[330px] rounded-[18px] bg-white px-7 pt-[60px] pb-7 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Floating Coral Checkmark Badge & Confetti */}
+            <div className="pointer-events-none absolute -top-[58px] left-1/2 -translate-x-1/2 w-[230px] h-[112px] flex items-center justify-center">
+              <svg
+                viewBox="0 0 230 112"
+                className="w-full h-full overflow-visible"
+                aria-hidden="true"
+              >
+                {/* Left yellow angled bar (top-left) */}
+                <rect
+                  x="42"
+                  y="20"
+                  width="24"
+                  height="5"
+                  rx="2.5"
+                  fill="#FCD32F"
+                  transform="rotate(28 54 22.5)"
+                />
+                {/* Left green dot */}
+                <circle cx="67" cy="49" r="9.5" fill="#00B87C" />
+                {/* Left small red dot */}
+                <circle cx="48" cy="67" r="4" fill="#FF6F66" />
+                {/* Left lower yellow angled bar */}
+                <rect
+                  x="57"
+                  y="83"
+                  width="18"
+                  height="4.5"
+                  rx="2.25"
+                  fill="#FCD32F"
+                  transform="rotate(26 66 85.25)"
+                />
+                {/* Top-right small green dot */}
+                <circle cx="150" cy="27" r="5" fill="#00B87C" />
+                {/* Right yellow tilted bar */}
+                <rect
+                  x="159"
+                  y="26"
+                  width="28"
+                  height="6"
+                  rx="3"
+                  fill="#FCD32F"
+                  transform="rotate(-55 173 29)"
+                />
+                {/* Right coral curved arc */}
+                <path
+                  d="M167 52 C164 66, 178 73, 185 60"
+                  fill="none"
+                  stroke="#FF6F66"
+                  strokeWidth="6.5"
+                  strokeLinecap="round"
+                />
+                {/* Main coral circle */}
+                <circle cx="115" cy="60" r="35" fill="#FF736B" />
+                {/* Crisp white checkmark */}
+                <path
+                  d="M99 61 L110 72 L132 47"
+                  fill="none"
+                  stroke="#FFFFFF"
+                  strokeWidth="7.5"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            </div>
+
+            <h2
+              id="withdraw-success-title"
+              className="text-[19px] font-bold text-[#142038] leading-snug tracking-tight"
+            >
+              Withdrawal request successful
+            </h2>
+
+            <p className="mt-2.5 text-[13.5px] leading-[1.55] text-[#7A869A]">
+              We will complete the withdrawal within 2 hours!
+              <br />
+              Please wait patiently...
+            </p>
+
+            <button
+              type="button"
+              onClick={() => setSuccessModalOpen(false)}
+              className="mt-7 w-full h-[46px] rounded-full bg-gradient-to-b from-[#FFD74A] to-[#F3C633] text-white text-[16px] font-bold shadow-[0_6px_14px_rgba(243,198,51,0.35)] active:scale-[0.98] transition-transform cursor-pointer"
+            >
+              Confirm
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
