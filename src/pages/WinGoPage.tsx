@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Clock, HelpCircle, RefreshCw, Shuffle, Wallet } from 'lucide-react';
+import { Check, Clock, HelpCircle, Minus, Plus, RefreshCw, Shuffle, Wallet } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { AnnouncementTicker } from '../components/AnnouncementTicker';
 import { ModalSheet } from '../components/ModalSheet';
@@ -21,7 +21,56 @@ import {
 import { WinGoMode, WinGoResult } from '../types/platform';
 
 const MULTIPLIERS = [1, 5, 10, 20, 50, 100];
-const BASE_AMOUNTS = [1, 10, 100, 500];
+const BASE_AMOUNTS = [1, 10, 100, 1000];
+
+interface SlipTheme {
+  accentClass: string;
+  headerClass: string;
+}
+
+function getWinGoSlipTheme(selection: string | null): SlipTheme {
+  const sel = String(selection || '').trim();
+  if (sel === '0') {
+    return {
+      accentClass: 'bg-gradient-to-br from-[#FF2438] to-[#C8001A]',
+      headerClass: 'bg-[linear-gradient(166deg,#E60012_0%,#FF2E43_49.6%,#8B1DF0_50.4%,#6D00C7_100%)]',
+    };
+  }
+  if (sel === '5') {
+    return {
+      accentClass: 'bg-gradient-to-br from-[#08C42B] to-[#008A18]',
+      headerClass: 'bg-[linear-gradient(166deg,#00A82D_0%,#08C42B_49.6%,#8B1DF0_50.4%,#6D00C7_100%)]',
+    };
+  }
+  if (sel === 'Small') {
+    return {
+      accentClass: 'bg-gradient-to-br from-[#0A7FFF] to-[#061852]',
+      headerClass: 'bg-[linear-gradient(135deg,#061852_0%,#0047B3_52%,#0FA3FF_100%)]',
+    };
+  }
+  if (sel === 'Big') {
+    return {
+      accentClass: 'bg-gradient-to-br from-[#FFBF1A] to-[#D97706]',
+      headerClass: 'bg-[linear-gradient(135deg,#B45309_0%,#E69500_55%,#FFBF1A_100%)]',
+    };
+  }
+  if (sel === 'Green' || ['1', '3', '7', '9'].includes(sel)) {
+    return {
+      accentClass: 'bg-gradient-to-br from-[#08D22E] to-[#008F1A]',
+      headerClass: 'bg-[linear-gradient(135deg,#064E2B_0%,#00A82D_60%,#08D22E_100%)]',
+    };
+  }
+  if (sel === 'Violet') {
+    return {
+      accentClass: 'bg-gradient-to-br from-[#A529FF] to-[#6D00C7]',
+      headerClass: 'bg-[linear-gradient(135deg,#061852_0%,#6D00C7_55%,#A529FF_100%)]',
+    };
+  }
+  return {
+    accentClass: 'bg-gradient-to-br from-[#FF2A3D] to-[#C8001A]',
+    headerClass: 'bg-[linear-gradient(135deg,#061852_0%,#C8001A_58%,#FF2A3D_100%)]',
+  };
+}
 
 function getBallClass(num: number): string {
   if ([0, 3, 6, 8].includes(num)) return 'l7-gold-ball-green';
@@ -74,8 +123,10 @@ export const WinGoPage: React.FC = () => {
   const [depositRequiredOpen, setDepositRequiredOpen] = useState(false);
 
   const [slipSelection, setSlipSelection] = useState<string | null>(null);
-  const [baseAmount, setBaseAmount] = useState<number>(10);
+  const [baseAmount, setBaseAmount] = useState<number>(1);
   const [slipMultiplier, setSlipMultiplier] = useState<number>(1);
+  const [agreedRules, setAgreedRules] = useState<boolean>(true);
+  const [rulesOpen, setRulesOpen] = useState<boolean>(false);
   const [resultPopup, setResultPopup] = useState<{
     open: boolean;
     won: boolean;
@@ -269,6 +320,7 @@ export const WinGoPage: React.FC = () => {
     }
     setSlipSelection(selection);
     setSlipMultiplier(multiplier);
+    setAgreedRules(true);
   };
 
   const handleRandomPick = () => {
@@ -286,19 +338,24 @@ export const WinGoPage: React.FC = () => {
 
   const confirmDemoBet = () => {
     if (!slipSelection) return;
-    const totalAmount = baseAmount * slipMultiplier;
+    if (!agreedRules) {
+      showToast('Please agree to 《Pre-sale rules》 first.', 'error');
+      return;
+    }
+    const safeQty = Math.max(1, Math.min(10000, Math.floor(Number(slipMultiplier) || 1)));
+    const totalAmount = Number((baseAmount * safeQty).toFixed(2));
     const res = placeDemoBet({
       mode,
       period: periodId,
       selection: slipSelection,
-      multiplier: slipMultiplier,
+      multiplier: safeQty,
       amount: totalAmount,
     });
     if (!res.ok) {
       showToast(res.error || 'Unable to place demo entry', 'error');
       return;
     }
-    showToast(`Placed demo entry: ${slipSelection} · ৳${totalAmount}`, 'success');
+    showToast(`Placed entry: ${slipSelection} · ৳${totalAmount.toFixed(2)}`, 'success');
     setSlipSelection(null);
   };
 
@@ -620,77 +677,215 @@ export const WinGoPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Betting Slip Modal */}
+      {/* WinGo Trade Amount Bottom-Sheet Popup */}
+      {slipSelection && (() => {
+        const theme = getWinGoSlipTheme(slipSelection);
+        const safeQty = Math.max(1, Math.min(10000, Math.floor(Number(slipMultiplier) || 1)));
+        const totalAmount = Number((baseAmount * safeQty).toFixed(2));
+        const modeTitle =
+          mode === WinGoMode.SEC_30
+            ? 'WinGo 30sec'
+            : mode === WinGoMode.MIN_1
+              ? 'WinGo 1 Min'
+              : mode === WinGoMode.MIN_3
+                ? 'WinGo 3 Min'
+                : 'WinGo 5 Min';
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-[1px]"
+            onClick={() => setSlipSelection(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${modeTitle} Select ${slipSelection}`}
+          >
+            <div
+              className="w-full max-w-[480px] rounded-t-[20px] bg-white overflow-hidden shadow-[0_-10px_40px_rgba(6,24,82,0.28)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* V-Notch Colored Header */}
+              <div
+                className={`relative px-6 pt-3.5 pb-9 text-center [clip-path:polygon(0_0,100%_0,100%_72%,50%_100%,0_72%)] ${theme.headerClass}`}
+              >
+                <div className="text-[17px] font-bold text-white tracking-wide drop-shadow-sm">
+                  {modeTitle}
+                </div>
+                <div className="mt-2.5 mx-auto w-[84%] rounded-lg bg-white py-1.5 px-4 shadow-sm">
+                  <span className="text-[15px] font-extrabold text-[#061852]">
+                    Select {slipSelection}
+                  </span>
+                </div>
+              </div>
+
+              {/* Body Controls */}
+              <div className="px-5 pt-4 pb-4 space-y-4">
+                {/* Balance Unit Row */}
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[17px] font-bold text-[#061852] shrink-0">Balance</span>
+                  <div className="flex items-center gap-2">
+                    {BASE_AMOUNTS.map((amt) => {
+                      const active = baseAmount === amt;
+                      return (
+                        <button
+                          key={amt}
+                          type="button"
+                          onClick={() => setBaseAmount(amt)}
+                          className={`min-w-[42px] h-[34px] px-2.5 rounded-md text-[14px] font-bold font-mono-num transition-all cursor-pointer active:scale-95 ${
+                            active
+                              ? `${theme.accentClass} text-white shadow-sm`
+                              : 'bg-[#F1F4FA] text-[#5B6B8C] hover:bg-[#E5EBF5]'
+                          }`}
+                        >
+                          {amt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Quantity Row */}
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[17px] font-bold text-[#061852] shrink-0">Quantity</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSlipMultiplier((prev) => Math.max(1, prev - 1))}
+                      aria-label="Decrease quantity"
+                      className={`w-[34px] h-[34px] rounded-md ${theme.accentClass} text-white flex items-center justify-center shadow-sm active:scale-95 cursor-pointer`}
+                    >
+                      <Minus className="w-4 h-4 stroke-[3]" />
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10000}
+                      inputMode="numeric"
+                      value={slipMultiplier}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === '') {
+                          setSlipMultiplier(1);
+                          return;
+                        }
+                        const parsed = Math.floor(Number(raw));
+                        if (Number.isFinite(parsed)) {
+                          setSlipMultiplier(Math.max(1, Math.min(10000, parsed)));
+                        }
+                      }}
+                      className="w-[96px] h-[34px] rounded-md bg-[#F1F4FA] border border-[#DCE5F7] text-center text-[16px] font-extrabold font-mono-num text-[#061852] focus:outline-none focus:ring-2 focus:ring-[#061852]/25"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setSlipMultiplier((prev) => Math.min(10000, prev + 1))}
+                      aria-label="Increase quantity"
+                      className={`w-[34px] h-[34px] rounded-md ${theme.accentClass} text-white flex items-center justify-center shadow-sm active:scale-95 cursor-pointer`}
+                    >
+                      <Plus className="w-4 h-4 stroke-[3]" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Multiplier Quick Pills */}
+                <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                  {MULTIPLIERS.map((m) => {
+                    const active = slipMultiplier === m;
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setSlipMultiplier(m)}
+                        className={`min-w-[46px] h-[32px] px-2 rounded-md text-[13px] font-bold font-mono-num transition-all cursor-pointer active:scale-95 ${
+                          active
+                            ? `${theme.accentClass} text-white shadow-sm`
+                            : 'bg-[#F1F4FA] text-[#5B6B8C] hover:bg-[#E5EBF5]'
+                        }`}
+                      >
+                        X{m}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* I Agree Pre-sale rules */}
+                <div className="flex items-center gap-2 pt-0.5 text-[13.5px]">
+                  <button
+                    type="button"
+                    onClick={() => setAgreedRules((prev) => !prev)}
+                    aria-pressed={agreedRules}
+                    className={`w-[22px] h-[22px] rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                      agreedRules
+                        ? 'bg-[#F5B800] text-white shadow-xs'
+                        : 'bg-white border-2 border-slate-300 text-transparent'
+                    }`}
+                  >
+                    <Check className="w-3.5 h-3.5 stroke-[3.5]" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAgreedRules((prev) => !prev)}
+                    className="text-[#5B6B8C] font-medium cursor-pointer"
+                  >
+                    I agree
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRulesOpen(true)}
+                    className="text-[#E60012] font-semibold hover:underline cursor-pointer"
+                  >
+                    《Pre-sale rules》
+                  </button>
+                </div>
+              </div>
+
+              {/* Bottom Split Action Bar: Cancel | Total amount */}
+              <div className="grid grid-cols-12 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setSlipSelection(null)}
+                  className="col-span-4 h-[48px] bg-[#F1F4FA] text-[#5B6B8C] text-[15px] font-semibold hover:bg-[#E5EBF5] active:opacity-90 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDemoBet}
+                  className={`col-span-8 h-[48px] ${theme.accentClass} text-white text-[15.5px] font-bold font-mono-num tracking-wide hover:brightness-105 active:opacity-95 transition-all cursor-pointer`}
+                >
+                  Total amount ৳{totalAmount.toFixed(2)}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Pre-sale Rules Modal */}
       <ModalSheet
-        open={Boolean(slipSelection)}
-        onClose={() => setSlipSelection(null)}
-        title={`WinGo ${mode} · Select ${slipSelection ?? ''}`}
+        open={rulesOpen}
+        onClose={() => setRulesOpen(false)}
+        title="《Pre-sale rules》"
         tone="light"
       >
-        <div className="space-y-4">
-          <div>
-            <div className="text-xs font-semibold text-slate-600 mb-2">Balance Unit (Demo)</div>
-            <div className="grid grid-cols-4 gap-2">
-              {BASE_AMOUNTS.map((amt) => (
-                <button
-                  key={amt}
-                  type="button"
-                  onClick={() => setBaseAmount(amt)}
-                  className={`py-2 rounded-lg text-xs font-bold font-mono-num cursor-pointer ${
-                    baseAmount === amt
-                      ? 'coral-gradient text-white'
-                      : 'bg-[#F3F6FB] text-[#061852] border border-slate-200'
-                  }`}
-                >
-                  ৳{amt}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <div className="text-xs font-semibold text-slate-600 mb-2">Multiplier</div>
-            <div className="grid grid-cols-6 gap-1.5">
-              {MULTIPLIERS.map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setSlipMultiplier(m)}
-                  className={`py-2 rounded-lg text-xs font-bold font-mono-num cursor-pointer ${
-                    slipMultiplier === m
-                      ? 'bg-[#16B964] text-white'
-                      : 'bg-[#F3F6FB] text-[#061852] border border-slate-200'
-                  }`}
-                >
-                  X{m}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3 flex items-center justify-between text-xs">
-            <span className="text-slate-600">Simulated Entry Total</span>
-            <span className="text-base font-extrabold text-[#E60012] font-mono-num">
-              ৳{(baseAmount * slipMultiplier).toFixed(2)}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => setSlipSelection(null)}
-              className="py-2.5 rounded-full bg-slate-100 text-[#061852] text-sm font-bold cursor-pointer hover:bg-slate-200"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={confirmDemoBet}
-              className="py-2.5 rounded-full l7-cta-gradient text-white text-sm font-bold cursor-pointer"
-            >
-              Confirm Demo
-            </button>
-          </div>
+        <div className="space-y-2 text-xs text-slate-600 leading-relaxed">
+          <p>
+            1. In order to protect legitimate rights and interests of users participating in the
+            pre-sale and maintain the normal operating order of the pre-sale, these rules are
+            formulated.
+          </p>
+          <p>
+            2. A 2% service charge applies to winning payouts. Once an entry is confirmed before the
+            final 5-second lock window, it cannot be cancelled.
+          </p>
+          <p>
+            3. Results are settled automatically when the period countdown reaches 00:00.
+          </p>
+          <button
+            type="button"
+            onClick={() => setRulesOpen(false)}
+            className="mt-2 w-full py-2.5 rounded-full l7-cta-gradient text-white font-bold cursor-pointer"
+          >
+            I know
+          </button>
         </div>
       </ModalSheet>
 
