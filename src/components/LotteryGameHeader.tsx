@@ -137,10 +137,10 @@ export const LotteryGameHeader: React.FC<LotteryGameHeaderProps> = ({
   );
 };
 
-/* Glossy Poker-Chip Number Ball tuned for dark royal navy backdrop */
+/* Glossy 3D Gold-Rimmed Number Ball matching user reference */
 export const ChipBall: React.FC<{
   value: number | string;
-  variant: 'red' | 'green' | 'violet-red' | 'violet-green';
+  variant: 'red' | 'green' | 'violet' | 'blue' | 'violet-red' | 'violet-green';
   size?: 'xs' | 'sm' | 'md' | 'lg';
   subLabel?: string;
   onClick?: () => void;
@@ -148,45 +148,29 @@ export const ChipBall: React.FC<{
 }> = ({ value, variant, size = 'md', subLabel, onClick, highlighted }) => {
   const sizeClass =
     size === 'xs'
-      ? 'w-7 h-7 text-[12px]'
+      ? 'w-7 h-7 text-[12px] !border-2'
       : size === 'sm'
       ? 'w-10 h-10 text-[16px]'
       : size === 'lg'
-      ? 'w-12 h-12 text-[19px]'
-      : 'w-11 h-11 text-[18px]';
+      ? 'w-12 h-12 text-[21px]'
+      : 'w-12 h-12 text-[20px]';
 
-  const bgStyle: React.CSSProperties =
-    variant === 'red'
-      ? { background: 'radial-gradient(circle at 35% 30%, #FF8A8A 0%, #F44336 62%, #B91C1C 100%)' }
-      : variant === 'green'
-      ? { background: 'radial-gradient(circle at 35% 30%, #7CE7AE 0%, #16B964 62%, #0D8E4A 100%)' }
-      : variant === 'violet-red'
-      ? { background: 'linear-gradient(135deg, #F44336 50%, #9B51E0 50%)' }
-      : { background: 'linear-gradient(135deg, #16B964 50%, #9B51E0 50%)' };
-
-  const textColor =
-    variant === 'red' || variant === 'violet-red'
-      ? 'text-[#DC2626]'
-      : variant === 'green'
-      ? 'text-[#059669]'
-      : 'text-[#7C3AED]';
+  const colorClass =
+    variant === 'green'
+      ? 'l7-gold-ball-green'
+      : variant === 'violet' || variant === 'violet-red' || variant === 'violet-green'
+      ? 'l7-gold-ball-violet'
+      : variant === 'blue'
+      ? 'l7-gold-ball-blue'
+      : 'l7-gold-ball-red';
 
   const content = (
     <span
-      style={bgStyle}
-      className={`relative rounded-full flex items-center justify-center shadow-[0_4px_10px_rgba(0,0,0,0.4)] ${sizeClass} ${
-        highlighted ? 'ring-4 ring-[#38BDF8] scale-110' : ''
+      className={`l7-gold-ball ${colorClass} ${sizeClass} font-mono-num leading-none ${
+        highlighted ? 'ring-4 ring-[#FF1226]/50 scale-110' : ''
       } transition-transform`}
     >
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-[2px] rounded-full border-2 border-dashed border-white/65"
-      />
-      <span
-        className={`relative z-10 w-[72%] h-[72%] rounded-full bg-gradient-to-b from-white to-[#E2E8F0] flex items-center justify-center font-black font-mono-num leading-none shadow-inner ${textColor}`}
-      >
-        {value}
-      </span>
+      <span className="relative z-10">{value}</span>
     </span>
   );
 
@@ -194,7 +178,7 @@ export const ChipBall: React.FC<{
     return (
       <div className="inline-flex flex-col items-center">
         {content}
-        {subLabel && <span className="mt-1 text-[10.5px] font-semibold text-[#9BA8D6]">{subLabel}</span>}
+        {subLabel && <span className="mt-1 text-[10.5px] font-bold text-[#061852]/70">{subLabel}</span>}
       </div>
     );
   }
@@ -206,7 +190,7 @@ export const ChipBall: React.FC<{
       className="inline-flex flex-col items-center active:scale-95 transition-transform cursor-pointer"
     >
       {content}
-      {subLabel && <span className="mt-1 text-[10.5px] font-semibold text-[#9BA8D6]">{subLabel}</span>}
+      {subLabel && <span className="mt-1 text-[10.5px] font-bold text-[#061852]/70">{subLabel}</span>}
     </button>
   );
 };

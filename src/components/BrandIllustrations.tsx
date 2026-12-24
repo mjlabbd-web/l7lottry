@@ -37,54 +37,39 @@ export const BrandLogo: React.FC<{
 };
 
 export const WinGoBannerArt: React.FC = () => (
-  <div className="relative flex items-center justify-end w-24 h-16 shrink-0" aria-hidden="true">
-    <span className="wingo-ball wingo-ball-red w-9 h-9 text-sm -mr-2 -mt-4 z-10">9</span>
-    <span className="wingo-ball wingo-ball-0 w-10 h-10 text-sm mt-3 z-20">0</span>
-    <span className="wingo-ball wingo-ball-green w-8 h-8 text-xs -ml-2 -mt-5 z-10">6</span>
-  </div>
+  <img
+    src="/assets/games/lottery_icon_wingo.png"
+    alt="Win Go"
+    draggable={false}
+    className="w-16 h-16 rounded-xl object-cover shrink-0 shadow-sm"
+  />
 );
 
 export const K3BannerArt: React.FC = () => (
-  <div className="relative flex items-center justify-end w-24 h-16 shrink-0 gap-1" aria-hidden="true">
-    <div className="w-9 h-9 rounded-lg bg-white shadow-md rotate-[-12deg] flex items-center justify-center border border-slate-200">
-      <div className="grid grid-cols-2 gap-1.5">
-        <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-        <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-        <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-        <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-      </div>
-    </div>
-    <div className="w-9 h-9 rounded-lg bg-white shadow-md rotate-[14deg] mt-3 flex items-center justify-center border border-slate-200">
-      <div className="grid grid-cols-3 gap-0.5">
-        <span className="w-1.5 h-1.5 rounded-full bg-slate-800" />
-        <span className="w-1.5 h-1.5" />
-        <span className="w-1.5 h-1.5 rounded-full bg-slate-800" />
-        <span className="w-1.5 h-1.5" />
-        <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
-        <span className="w-1.5 h-1.5" />
-        <span className="w-1.5 h-1.5 rounded-full bg-slate-800" />
-        <span className="w-1.5 h-1.5" />
-        <span className="w-1.5 h-1.5 rounded-full bg-slate-800" />
-      </div>
-    </div>
-  </div>
+  <img
+    src="/assets/games/lottery_icon_k3.png"
+    alt="K3"
+    draggable={false}
+    className="w-16 h-16 rounded-xl object-cover shrink-0 shadow-sm"
+  />
 );
 
 export const FiveDBannerArt: React.FC = () => (
-  <div className="relative flex items-center justify-end w-24 h-16 shrink-0" aria-hidden="true">
-    <span className="wingo-ball wingo-ball-green w-9 h-9 text-xs -mr-2 mt-2 z-20">5D</span>
-    <span className="wingo-ball wingo-ball-violet w-8 h-8 text-xs -mt-4 z-10">8</span>
-    <span className="wingo-ball wingo-ball-red w-7 h-7 text-[11px] -ml-1.5 mt-4 z-10">3</span>
-  </div>
+  <img
+    src="/assets/games/lottery_icon_5d.png"
+    alt="5D Win"
+    draggable={false}
+    className="w-16 h-16 rounded-xl object-cover shrink-0 shadow-sm"
+  />
 );
 
 export const TrxBannerArt: React.FC = () => (
-  <div className="relative flex items-center justify-end w-24 h-16 shrink-0" aria-hidden="true">
-    <div className="w-11 h-11 rounded-full bg-white/95 shadow-md flex items-center justify-center border-2 border-sky-300 z-20">
-      <span className="text-xs font-black text-[#0284C7]">TRX</span>
-    </div>
-    <span className="wingo-ball wingo-ball-green w-7 h-7 text-[11px] -ml-2 -mt-6 z-10">7</span>
-  </div>
+  <img
+    src="/assets/games/lottery_icon_trx.png"
+    alt="TRX Win"
+    draggable={false}
+    className="w-16 h-16 rounded-xl object-cover shrink-0 shadow-sm"
+  />
 );
 
 export const PaymentMethodBadge: React.FC<{ method: 'Nagad' | 'bKash' | 'USDT' | 'E-Wallet' }> = ({

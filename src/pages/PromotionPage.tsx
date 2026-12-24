@@ -15,7 +15,7 @@ import { AppShell } from '../components/AppShell';
 import { ModalSheet } from '../components/ModalSheet';
 import { usePlatform } from '../context/PlatformContext';
 import { apiRequest } from '../services/apiClient';
-import type { PromotionSummaryPayload, SubordinateStatsBucket } from '../../rebateEngine';
+import { toDhakaDateKey, type PromotionSummaryPayload, type SubordinateStatsBucket } from '../../rebateEngine';
 import type { DemoUser } from '../types/platform';
 
 function formatCountdown(targetIso: string | undefined, nowMs: number): string {
@@ -124,8 +124,8 @@ export const PromotionPage: React.FC = () => {
         return false;
       }
       if (selectedDate) {
-        const joinedMatch = (s.joinedAt || '').startsWith(selectedDate);
-        const depositMatch = s.deposits.some((d) => (d.timestamp || '').startsWith(selectedDate));
+        const joinedMatch = toDhakaDateKey(s.joinedAt) === selectedDate;
+        const depositMatch = s.deposits.some((d) => toDhakaDateKey(d.timestamp) === selectedDate);
         if (!joinedMatch && !depositMatch) return false;
       }
       return true;

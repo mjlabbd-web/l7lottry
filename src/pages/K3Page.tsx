@@ -238,7 +238,7 @@ export const K3Page: React.FC = () => {
 
       <div className="px-3 -mt-8 space-y-3">
         {/* 4 Clock Mode Tabs */}
-        <div className="rounded-2xl bg-white p-1.5 grid grid-cols-4 gap-1 shadow-sm border border-slate-200">
+        <div className="rounded-2xl bg-white p-1.5 grid grid-cols-4 gap-1.5 shadow-sm border border-slate-200/80">
           {LOTTERY_INTERVALS.map((item) => {
             const active = mode === item.key;
             return (
@@ -246,69 +246,65 @@ export const K3Page: React.FC = () => {
                 key={item.key}
                 type="button"
                 onClick={() => setMode(item.key)}
-                className={`rounded-xl py-2.5 flex flex-col items-center justify-center transition-all cursor-pointer ${
+                className={`rounded-xl py-2.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${
                   active
-                    ? 'l7-cta-gradient text-white shadow-sm'
-                    : 'text-slate-500 hover:bg-slate-50'
+                    ? 'l7-red-blue-grad text-white shadow-md'
+                    : 'text-[#1E3A5F] hover:bg-slate-50'
                 }`}
               >
-                <div
-                  className={`w-8 h-8 rounded-full flex items-center justify-center mb-1 ${
-                    active ? 'bg-white/20 text-white' : 'bg-[#F3F6FB] text-slate-400'
-                  }`}
-                >
-                  <Clock className="w-4.5 h-4.5" />
-                </div>
-                <span className="text-[11px] font-bold leading-tight">K3</span>
-                <span className="text-[11px] font-bold leading-tight">{item.label}</span>
+                <Clock className={`w-6 h-6 mb-1 ${active ? 'text-white' : 'text-[#6A86B5]'}`} />
+                <span className="text-[11px] font-extrabold leading-tight">K3</span>
+                <span className="text-[11px] font-extrabold leading-tight">{item.label}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Period + Dice Stage + Betting Area */}
-        <div className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 space-y-3.5">
-          {/* Period & Countdown */}
+        {/* Navy & Red Period & Countdown Card matching WinGo reference */}
+        <div className="l7-navy-red-card rounded-2xl p-3.5 text-white">
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-slate-500">Period</span>
+                <span className="text-xs font-semibold text-white/85">Period</span>
                 <button
                   type="button"
                   onClick={() => setHowToOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#E60012] bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#E60012] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full border border-white/75 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-white cursor-pointer hover:bg-white/20"
                 >
                   <HelpCircle className="w-3 h-3" />
                   <span>How to play</span>
                 </button>
               </div>
-              <div className="text-[17px] font-extrabold font-mono-num tracking-tight text-[#061852]">
+              <div className="text-[16px] font-extrabold font-mono-num tracking-tight text-white">
                 {periodId}
               </div>
             </div>
 
             <div className="text-right space-y-1.5">
-              <div className="text-xs font-medium text-slate-500">Time remaining</div>
+              <div className="text-xs font-bold text-white">Time remaining</div>
               <div className="flex items-center justify-end gap-1 font-mono-num">
-                <span className="w-6 h-7 rounded bg-[#061852] text-white font-black text-base flex items-center justify-center">
+                <span className="w-7 h-8 rounded-md bg-white text-[#061852] font-black text-lg flex items-center justify-center shadow-sm">
                   {mins[0]}
                 </span>
-                <span className="w-6 h-7 rounded bg-[#061852] text-white font-black text-base flex items-center justify-center">
+                <span className="w-7 h-8 rounded-md bg-white text-[#061852] font-black text-lg flex items-center justify-center shadow-sm">
                   {mins[1]}
                 </span>
-                <span className="text-[#E60012] font-black text-base px-0.5">:</span>
-                <span className="w-6 h-7 rounded bg-[#E60012] text-white font-black text-base flex items-center justify-center">
+                <span className="text-white font-black text-lg px-0.5">:</span>
+                <span className="w-7 h-8 rounded-md bg-white text-[#061852] font-black text-lg flex items-center justify-center shadow-sm">
                   {secs[0]}
                 </span>
-                <span className="w-6 h-7 rounded bg-[#E60012] text-white font-black text-base flex items-center justify-center">
+                <span className="w-7 h-8 rounded-md bg-white text-[#061852] font-black text-lg flex items-center justify-center shadow-sm">
                   {secs[1]}
                 </span>
               </div>
             </div>
           </div>
+        </div>
 
-          {/* 3-Dice Stage harmonized with Deep Navy + Crimson Red */}
-          <div className="relative rounded-xl bg-gradient-to-r from-[#061852] via-[#00227A] to-[#E60012] p-2 shadow-inner">
+        {/* Dice Stage + Betting Area */}
+        <div className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 space-y-3.5">
+          {/* 3-Dice Stage harmonized with Royal Navy + Crimson Red */}
+          <div className="relative rounded-xl bg-gradient-to-r from-[#002285] via-[#061C6E] to-[#C8001A] p-2 shadow-inner">
             <div className="rounded-lg bg-[#05123D] h-[104px] flex items-center justify-center gap-4 relative overflow-hidden">
               <span
                 aria-hidden="true"
@@ -337,7 +333,7 @@ export const K3Page: React.FC = () => {
           </div>
 
           {/* 4 Betting Category Tabs */}
-          <div className="grid grid-cols-4 gap-1 bg-[#F3F6FB] border border-slate-200 p-1 rounded-xl">
+          <div className="grid grid-cols-4 gap-1 bg-[#EBF0FA] border border-[#DCE5F7] p-1 rounded-xl">
             {(
               [
                 { id: 'total', label: 'Total' },
@@ -352,10 +348,10 @@ export const K3Page: React.FC = () => {
                   key={t.id}
                   type="button"
                   onClick={() => setBetTab(t.id)}
-                  className={`py-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  className={`py-2.5 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
                     active
-                      ? 'l7-cta-gradient text-white shadow-xs'
-                      : 'text-slate-600 hover:bg-white'
+                      ? 'l7-red-blue-grad text-white shadow-sm'
+                      : 'text-[#061852] hover:bg-white'
                   }`}
                 >
                   {t.label}
@@ -367,12 +363,12 @@ export const K3Page: React.FC = () => {
           {/* Tab Panels */}
           {betTab === 'total' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-4 gap-y-3 gap-x-2 justify-items-center pt-1">
+              <div className="rounded-2xl bg-[#EBF0FA] border border-[#DCE5F7] p-3 grid grid-cols-4 gap-y-3 gap-x-2 justify-items-center">
                 {K3_SUMS.map((num) => (
                   <ChipBall
                     key={num}
                     value={num}
-                    variant={num % 2 === 1 ? 'red' : 'green'}
+                    variant={num % 3 === 0 ? 'green' : num % 3 === 1 ? 'violet' : 'red'}
                     size="md"
                     subLabel={`${K3_TOTAL_ODDS[num]}X`}
                     onClick={() => openSlip(`K3:Total:${num}`, `Total ${num} (${K3_TOTAL_ODDS[num]}X)`)}
@@ -384,34 +380,34 @@ export const K3Page: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => openSlip('K3:Small', 'Small 2X')}
-                  className="py-2 rounded-lg bg-[#5AA9F8] text-white text-center shadow-xs active:scale-95 transition-transform cursor-pointer"
+                  className="py-2 rounded-xl bg-gradient-to-b from-[#0FA3FF] to-[#0082EC] text-white text-center shadow-sm active:scale-95 transition-transform cursor-pointer"
                 >
-                  <div className="text-[13px] font-bold leading-tight">Small</div>
-                  <div className="text-[11px] font-semibold opacity-95">2X</div>
+                  <div className="text-[13px] font-extrabold leading-tight">Small</div>
+                  <div className="text-[11px] font-bold opacity-95">2X</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => openSlip('K3:Big', 'Big 2X')}
-                  className="py-2 rounded-lg bg-[#FFA745] text-white text-center shadow-xs active:scale-95 transition-transform cursor-pointer"
+                  className="py-2 rounded-xl bg-gradient-to-b from-[#FFBF1A] to-[#FFA200] text-white text-center shadow-sm active:scale-95 transition-transform cursor-pointer"
                 >
-                  <div className="text-[13px] font-bold leading-tight">Big</div>
-                  <div className="text-[11px] font-semibold opacity-95">2X</div>
+                  <div className="text-[13px] font-extrabold leading-tight">Big</div>
+                  <div className="text-[11px] font-bold opacity-95">2X</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => openSlip('K3:Even', 'Even 2X')}
-                  className="py-2 rounded-lg bg-[#14B86A] text-white text-center shadow-xs active:scale-95 transition-transform cursor-pointer"
+                  className="py-2 rounded-xl bg-gradient-to-b from-[#08D22E] to-[#00AA1D] text-white text-center shadow-sm active:scale-95 transition-transform cursor-pointer"
                 >
-                  <div className="text-[13px] font-bold leading-tight">Even</div>
-                  <div className="text-[11px] font-semibold opacity-95">2X</div>
+                  <div className="text-[13px] font-extrabold leading-tight">Even</div>
+                  <div className="text-[11px] font-bold opacity-95">2X</div>
                 </button>
                 <button
                   type="button"
                   onClick={() => openSlip('K3:Odd', 'Odd 2X')}
-                  className="py-2 rounded-lg bg-[#F85151] text-white text-center shadow-xs active:scale-95 transition-transform cursor-pointer"
+                  className="py-2 rounded-xl bg-gradient-to-b from-[#FF2A3D] to-[#E60012] text-white text-center shadow-sm active:scale-95 transition-transform cursor-pointer"
                 >
-                  <div className="text-[13px] font-bold leading-tight">Odd</div>
-                  <div className="text-[11px] font-semibold opacity-95">2X</div>
+                  <div className="text-[13px] font-extrabold leading-tight">Odd</div>
+                  <div className="text-[11px] font-bold opacity-95">2X</div>
                 </button>
               </div>
             </div>
@@ -529,10 +525,10 @@ export const K3Page: React.FC = () => {
                 key={t.id}
                 type="button"
                 onClick={() => setHistoryTab(t.id)}
-                className={`py-2.5 rounded-xl text-xs font-bold shadow-sm cursor-pointer ${
+                className={`py-2.5 rounded-xl text-[13px] font-extrabold shadow-sm cursor-pointer ${
                   active
-                    ? 'l7-cta-gradient text-white'
-                    : 'bg-white text-slate-600 border border-slate-200'
+                    ? 'l7-red-blue-grad text-white shadow-md'
+                    : 'bg-white text-[#061852] border border-slate-200'
                 }`}
               >
                 {t.label}

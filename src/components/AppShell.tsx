@@ -27,30 +27,30 @@ interface AppShellProps {
   hideTopActions?: boolean;
 }
 
-/* User's Exact Cropped 3D Glossy Bottom Nav Icons from screenshots */
+/* User's Exact Cropped 3D Glossy Bottom Nav Icons from provided design */
 const DockHomeIcon: React.FC = () => (
   <img
-    src="/assets/icons/nav_home.png"
+    src="/assets/icons/nav_home_v2.png"
     alt=""
     aria-hidden="true"
     draggable={false}
-    className="w-8 h-8 rounded-lg object-cover drop-shadow-[0_2px_6px_rgba(30,144,255,0.45)]"
+    className="w-9 h-9 object-contain drop-shadow-[0_2px_5px_rgba(0,60,180,0.3)]"
   />
 );
 
 const DockActivityIcon: React.FC = () => (
   <img
-    src="/assets/icons/nav_activity.png"
+    src="/assets/icons/nav_activity_v2.png"
     alt=""
     aria-hidden="true"
     draggable={false}
-    className="w-8 h-8 rounded-lg object-cover drop-shadow-[0_2px_6px_rgba(30,144,255,0.45)]"
+    className="w-9 h-9 object-contain drop-shadow-[0_2px_5px_rgba(0,60,180,0.3)]"
   />
 );
 
 const DockPromotionOrb: React.FC = () => (
   <img
-    src="/assets/icons/nav_promotion.png"
+    src="/assets/icons/nav_promotion_v2.png"
     alt=""
     aria-hidden="true"
     draggable={false}
@@ -60,21 +60,21 @@ const DockPromotionOrb: React.FC = () => (
 
 const DockWalletIcon: React.FC = () => (
   <img
-    src="/assets/icons/nav_wallet.png"
+    src="/assets/icons/nav_wallet_v2.png"
     alt=""
     aria-hidden="true"
     draggable={false}
-    className="w-8 h-8 rounded-lg object-cover drop-shadow-[0_2px_6px_rgba(30,144,255,0.45)]"
+    className="w-9 h-9 object-contain drop-shadow-[0_2px_5px_rgba(0,60,180,0.3)]"
   />
 );
 
 const DockAccountIcon: React.FC = () => (
   <img
-    src="/assets/icons/nav_account.png"
+    src="/assets/icons/nav_account_v2.png"
     alt=""
     aria-hidden="true"
     draggable={false}
-    className="w-8 h-8 rounded-lg object-cover drop-shadow-[0_2px_6px_rgba(30,144,255,0.45)]"
+    className="w-9 h-9 object-contain drop-shadow-[0_2px_5px_rgba(0,60,180,0.3)]"
   />
 );
 
@@ -287,72 +287,114 @@ export const AppShell: React.FC<AppShellProps> = ({
         <main className="flex-1 w-full max-w-4xl mx-auto">{children}</main>
       </div>
 
-      {/* Fixed Crisp White + Navy + Red Bottom Navigation Bar (Mobile / Tablet) */}
+      {/* Fixed Floating Gold-Bordered Bottom Navigation Bar (Mobile / Tablet) */}
       <nav
         aria-label="Bottom Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[66px] bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_20px_rgba(6,24,82,0.08)]"
+        className="lg:hidden fixed bottom-1.5 left-1.5 right-1.5 z-40 pointer-events-none"
       >
-        {/* Top subtle navy-red accent line */}
-        <div
-          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#061852] via-[#E60012] to-[#061852] opacity-85"
-          aria-hidden="true"
-        />
+        <div className="max-w-md mx-auto relative pointer-events-auto">
+          {/* Glowing royal blue top trim line matching reference */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-3 -top-[3px] h-[2px] rounded-full bg-gradient-to-r from-[#0057FF]/0 via-[#0057FF] to-[#0057FF]/0 opacity-85"
+          />
 
-        <div className="max-w-md mx-auto h-full grid grid-cols-5 items-center px-1 relative">
-          {navItems.map((item) => {
-            if (item.isCenter) {
+          <div className="l7-bottom-pill h-[66px] rounded-[34px] grid grid-cols-5 items-center px-1 relative">
+            {navItems.map((item, idx) => {
+              if (item.isCenter) {
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    className="flex flex-col items-center justify-end h-full pb-1 -mt-5 cursor-pointer relative z-10"
+                  >
+                    {({ isActive }) => (
+                      <div className="relative flex flex-col items-center">
+                        {/* Gold Crown above Promotion Orb */}
+                        <svg
+                          viewBox="0 0 40 22"
+                          aria-hidden="true"
+                          className="w-7 h-4 -mb-1.5 z-20 drop-shadow-[0_2px_3px_rgba(180,100,0,0.45)]"
+                        >
+                          <defs>
+                            <linearGradient id="navCrownGold" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#FFF29A" />
+                              <stop offset="55%" stopColor="#FFBA14" />
+                              <stop offset="100%" stopColor="#C97900" />
+                            </linearGradient>
+                          </defs>
+                          <path
+                            d="M4 18 L2 6 L12 12 L20 3 L28 12 L38 6 L36 18 Z"
+                            fill="url(#navCrownGold)"
+                            stroke="#9E5E00"
+                            strokeWidth="1.2"
+                            strokeLinejoin="round"
+                          />
+                          <circle cx="2" cy="5.5" r="2" fill="#FFE866" stroke="#9E5E00" strokeWidth="0.9" />
+                          <circle cx="20" cy="2.8" r="2.2" fill="#FFE866" stroke="#9E5E00" strokeWidth="0.9" />
+                          <circle cx="38" cy="5.5" r="2" fill="#FFE866" stroke="#9E5E00" strokeWidth="0.9" />
+                        </svg>
+                        <span
+                          className={`w-[58px] h-[58px] rounded-full overflow-hidden flex items-center justify-center shadow-[0_4px_14px_rgba(0,60,180,0.38)] transition-transform ${
+                            isActive ? 'scale-105' : ''
+                          }`}
+                        >
+                          <DockPromotionOrb />
+                        </span>
+                        {/* Golden Ribbon Banner for Promotion label */}
+                        <span className="l7-promo-ribbon -mt-2.5 z-20 px-2.5 py-[2px] rounded-[5px] text-[10.5px] font-extrabold text-[#061852] leading-tight whitespace-nowrap tracking-tight">
+                          {item.label}
+                        </span>
+                      </div>
+                    )}
+                  </NavLink>
+                );
+              }
+
               return (
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  className="flex flex-col items-center justify-center -mt-4 cursor-pointer relative"
+                  end={item.to === '/'}
+                  className="relative flex flex-col items-center justify-center h-full min-h-[44px]"
                 >
                   {({ isActive }) => (
                     <>
-                      <span
-                        className={`w-[58px] h-[58px] rounded-full overflow-hidden bg-gradient-to-b from-[#FF2A3D] via-[#E60012] to-[#061852] flex items-center justify-center text-white border-[3px] border-white shadow-[0_6px_18px_rgba(230,0,18,0.38)] transition-transform ${
-                          isActive ? 'scale-105' : ''
-                        }`}
-                      >
-                        <DockPromotionOrb />
+                      {/* Subtle divider line matching reference */}
+                      {idx === 1 && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-0 top-3.5 bottom-3.5 w-px bg-slate-300/65"
+                        />
+                      )}
+                      {idx === 3 && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute right-0 top-3.5 bottom-3.5 w-px bg-slate-300/65"
+                        />
+                      )}
+                      <span className={`transition-transform ${isActive ? 'scale-105' : ''}`}>
+                        {item.dockIcon}
                       </span>
                       <span
-                        className={`text-[11px] font-bold mt-0.5 leading-tight ${
-                          isActive ? 'text-[#E60012]' : 'text-[#0B1F5C]'
+                        className={`text-[11px] font-extrabold leading-tight mt-[1px] ${
+                          isActive ? 'text-[#E60012]' : 'text-[#061852]'
                         }`}
                       >
                         {item.label}
                       </span>
+                      {isActive && (
+                        <span
+                          aria-hidden="true"
+                          className="mt-[1px] w-7 h-[2.5px] rounded-full bg-[#FF1226]"
+                        />
+                      )}
                     </>
                   )}
                 </NavLink>
               );
-            }
-
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === '/'}
-                className="flex flex-col items-center justify-center h-full min-h-[44px]"
-              >
-                {({ isActive }) => (
-                  <>
-                    <span className={`transition-transform ${isActive ? 'scale-105' : 'opacity-90'}`}>
-                      {item.dockIcon}
-                    </span>
-                    <span
-                      className={`text-[11px] font-bold mt-0.5 leading-tight ${
-                        isActive ? 'text-[#E60012]' : 'text-[#0B1F5C]/80'
-                      }`}
-                    >
-                      {item.label}
-                    </span>
-                  </>
-                )}
-              </NavLink>
-            );
-          })}
+            })}
+          </div>
         </div>
       </nav>
 

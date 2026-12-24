@@ -4,13 +4,7 @@ import { Check, ShieldAlert, X } from 'lucide-react';
 import { AppShell } from '../components/AppShell';
 import { AnnouncementTicker } from '../components/AnnouncementTicker';
 import { HomeLiveBoards } from '../components/HomeLiveBoards';
-import {
-  FiveDBannerArt,
-  K3BannerArt,
-  L7_LOGO_URL,
-  TrxBannerArt,
-  WinGoBannerArt,
-} from '../components/BrandIllustrations';
+import { L7_LOGO_URL } from '../components/BrandIllustrations';
 import { ModalSheet } from '../components/ModalSheet';
 import { usePlatform } from '../context/PlatformContext';
 
@@ -386,65 +380,57 @@ export const HomePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate('/wingo')}
-                className="w-full rounded-2xl coral-banner-gradient px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+                aria-label="Win Go — Guess Number Green/Red/Violet to win"
+                className="w-full rounded-2xl overflow-hidden shadow-md active:scale-[0.99] transition-transform cursor-pointer block bg-[#F3F6FB]"
               >
-                <div className="space-y-1">
-                  <h3 className="text-lg font-extrabold text-white leading-tight">Win Go</h3>
-                  <p className="text-[11px] font-medium text-white/90 leading-snug">
-                    Guess Number
-                    <br />
-                    Green/Red/Violet to win
-                  </p>
-                </div>
-                <WinGoBannerArt />
+                <img
+                  src="/assets/games/lottery_card_wingo.png"
+                  alt="Win Go"
+                  draggable={false}
+                  className="w-full h-auto block select-none"
+                />
               </button>
 
               <button
                 type="button"
                 onClick={() => navigate('/k3')}
-                className="w-full rounded-2xl coral-banner-gradient px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+                aria-label="K3 — Guess Number Big/Small/Odd/Even"
+                className="w-full rounded-2xl overflow-hidden shadow-md active:scale-[0.99] transition-transform cursor-pointer block bg-[#F3F6FB]"
               >
-                <div className="space-y-1">
-                  <h3 className="text-lg font-extrabold text-white leading-tight">K3</h3>
-                  <p className="text-[11px] font-medium text-white/90 leading-snug">
-                    Guess Number
-                    <br />
-                    Big/Small/Odd/Even
-                  </p>
-                </div>
-                <K3BannerArt />
+                <img
+                  src="/assets/games/lottery_card_k3.png"
+                  alt="K3"
+                  draggable={false}
+                  className="w-full h-auto block select-none"
+                />
               </button>
 
               <button
                 type="button"
                 onClick={() => navigate('/5d')}
-                className="w-full rounded-2xl coral-banner-gradient px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+                aria-label="5D Win — Guess Number Big/Small/Odd/Even"
+                className="w-full rounded-2xl overflow-hidden shadow-md active:scale-[0.99] transition-transform cursor-pointer block bg-[#F3F6FB]"
               >
-                <div className="space-y-1">
-                  <h3 className="text-lg font-extrabold text-white leading-tight">5D Win</h3>
-                  <p className="text-[11px] font-medium text-white/90 leading-snug">
-                    Guess Number
-                    <br />
-                    Big/Small/Odd/Even
-                  </p>
-                </div>
-                <FiveDBannerArt />
+                <img
+                  src="/assets/games/lottery_card_5d.png"
+                  alt="5D Win"
+                  draggable={false}
+                  className="w-full h-auto block select-none"
+                />
               </button>
 
               <button
                 type="button"
                 onClick={() => navigate('/trx')}
-                className="w-full rounded-2xl coral-banner-gradient px-4 py-3.5 flex items-center justify-between text-left shadow-md active:scale-[0.99] transition-transform cursor-pointer"
+                aria-label="TRX Win — Guess Number Green/Red/Violet to win"
+                className="w-full rounded-2xl overflow-hidden shadow-md active:scale-[0.99] transition-transform cursor-pointer block bg-[#F3F6FB]"
               >
-                <div className="space-y-1">
-                  <h3 className="text-lg font-extrabold text-white leading-tight">TRX Win</h3>
-                  <p className="text-[11px] font-medium text-white/90 leading-snug">
-                    Guess Number
-                    <br />
-                    Green/Red/Violet to win
-                  </p>
-                </div>
-                <TrxBannerArt />
+                <img
+                  src="/assets/games/lottery_card_trx.png"
+                  alt="TRX Win"
+                  draggable={false}
+                  className="w-full h-auto block select-none"
+                />
               </button>
             </div>
           </section>

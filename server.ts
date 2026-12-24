@@ -2904,6 +2904,9 @@ async function startServer() {
     void syncPlatformKeyToSupabase('admin_tick', { at: Date.now() });
 
     broadcastUserUpdate(user);
+    if (mode === 'add' && req.body?.countAsDeposit && amount > 0) {
+      notifyUplines(user, 6);
+    }
     broadcastAdminRefresh();
 
     res.json({ ok: true, user: toSafeUser(user) });

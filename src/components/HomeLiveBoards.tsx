@@ -15,10 +15,10 @@ interface TopPlayerItem {
 
 const GAME_THUMBS: Record<string, { src: string; alt: string }> = {
   arbet: { src: '/assets/games/sports_arbet.png', alt: 'ARBET' },
-  wingo: { src: '/assets/icons/cat_lottery.png', alt: 'WinGo' },
-  k3: { src: '/assets/games/casino_sicbo.png', alt: 'K3' },
-  '5d': { src: '/assets/icons/cat_lottery.png', alt: '5D Win' },
-  trx: { src: '/assets/icons/cat_lottery.png', alt: 'TRX Win' },
+  wingo: { src: '/assets/games/lottery_icon_wingo.png', alt: 'WinGo' },
+  k3: { src: '/assets/games/lottery_icon_k3.png', alt: 'K3' },
+  '5d': { src: '/assets/games/lottery_icon_5d.png', alt: '5D Win' },
+  trx: { src: '/assets/games/lottery_icon_trx.png', alt: 'TRX Win' },
   slot: { src: '/assets/games/slots_super_ace.png', alt: 'Super Ace' },
   crash: {
     src: '/assets/aistudio/file_0000000081cc8208969eed376b703239_b36c89b1.png',

@@ -250,23 +250,25 @@ function normalizeCode(v: string | null | undefined): string {
   return String(v || '').trim().toUpperCase();
 }
 
+function parseTimestampMs(input: string | number | null | undefined): number {
+  if (input === null || input === undefined || input === '') return NaN;
+  if (typeof input === 'number') return input;
+  const raw = String(input).trim();
+  let isoLike = raw.includes('T') ? raw : raw.replace(' ', 'T');
+  // Naive timestamps from formatNowTs() (no Z or ±HH:MM) are UTC; append Z so BD browsers don't double-shift +6h
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(isoLike)) {
+    isoLike += 'Z';
+  }
+  return Date.parse(isoLike);
+}
+
 export function toDhakaDateKey(input: string | number | null | undefined): string {
   if (input === null || input === undefined || input === '') return '';
-  let ms: number;
-  if (typeof input === 'number') {
-    ms = input;
-  } else {
+  const ms = parseTimestampMs(input);
+  if (!Number.isFinite(ms)) {
     const raw = String(input).trim();
-    let isoLike = raw.includes('T') ? raw : raw.replace(' ', 'T');
-    // Naive timestamps from formatNowTs() (no Z or ±HH:MM) are UTC; append Z so BD browsers don't double-shift +6h
-    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(isoLike)) {
-      isoLike += 'Z';
-    }
-    ms = Date.parse(isoLike);
-    if (!Number.isFinite(ms)) {
-      if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
-      return '';
-    }
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+    return '';
   }
   const dhakaMs = ms + 6 * 60 * 60 * 1000;
   return new Date(dhakaMs).toISOString().slice(0, 10);
@@ -376,9 +378,14 @@ export function buildUserActivityMap(
     m.depositCount += 1;
   }
 
-  // Sort deposits newest first
+  // Sort deposits newest first using true UTC epoch ms (avoids 'T' vs ' ' lexical mismatch)
   for (const m of map.values()) {
-    m.completedDeposits.sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+    m.completedDeposits.sort((a, b) => {
+      const ma = parseTimestampMs(a.timestamp);
+      const mb = parseTimestampMs(b.timestamp);
+      if (Number.isFinite(ma) && Number.isFinite(mb)) return mb - ma;
+      return (b.timestamp || '').localeCompare(a.timestamp || '');
+    });
   }
 
   // Fallback to user.totalDeposit if admin manually added balance as deposit
@@ -753,6 +760,9 @@ export function buildPromotionSummary(
   // Sort subordinates: level ascending, then newest registration first
   subordinates.sort((a, b) => {
     if (a.level !== b.level) return a.level - b.level;
+    const ma = parseTimestampMs(a.joinedAt);
+    const mb = parseTimestampMs(b.joinedAt);
+    if (Number.isFinite(ma) && Number.isFinite(mb)) return mb - ma;
     return (b.joinedAt || '').localeCompare(a.joinedAt || '');
   });
 

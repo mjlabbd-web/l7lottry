@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Clock, HelpCircle, Search } from 'lucide-react';
+import { Clock, HelpCircle, Search, Shuffle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import {
   ChipBall,
@@ -24,10 +24,9 @@ import {
 type TrxHistoryTab = 'history' | 'chart' | 'myhistory';
 const MULTIPLIERS = [1, 5, 10, 20, 50, 100];
 
-function getTrxBallVariant(num: number): 'red' | 'green' | 'violet-red' | 'violet-green' {
-  if (num === 0) return 'violet-red';
-  if (num === 5) return 'violet-green';
-  if ([1, 3, 7, 9].includes(num)) return 'green';
+function getTrxBallVariant(num: number): 'red' | 'green' | 'violet' | 'blue' {
+  if ([0, 3, 6, 8].includes(num)) return 'green';
+  if ([1, 5, 9].includes(num)) return 'violet';
   return 'red';
 }
 
@@ -246,7 +245,7 @@ export const TrxWinGoPage: React.FC = () => {
 
       <div className="px-3 -mt-8 space-y-3">
         {/* Mode Strip */}
-        <div className="rounded-2xl bg-white p-1.5 grid grid-cols-4 gap-1 shadow-sm border border-slate-200">
+        <div className="rounded-2xl bg-white p-1.5 grid grid-cols-4 gap-1.5 shadow-sm border border-slate-200/80">
           {LOTTERY_INTERVALS.map((item) => {
             const active = mode === item.key;
             return (
@@ -254,28 +253,22 @@ export const TrxWinGoPage: React.FC = () => {
                 key={item.key}
                 type="button"
                 onClick={() => setMode(item.key)}
-                className={`rounded-xl py-2.5 flex flex-col items-center justify-center transition-all cursor-pointer ${
+                className={`rounded-xl py-2.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${
                   active
-                    ? 'l7-cta-gradient text-white shadow-sm'
-                    : 'text-slate-500 hover:bg-slate-50'
+                    ? 'l7-red-blue-grad text-white shadow-md'
+                    : 'text-[#1E3A5F] hover:bg-slate-50'
                 }`}
               >
-                <div
-                  className={`w-8 h-8 rounded-full flex items-center justify-center mb-1 ${
-                    active ? 'bg-white/20 text-white' : 'bg-[#F3F6FB] text-slate-400'
-                  }`}
-                >
-                  <Clock className="w-4.5 h-4.5" />
-                </div>
-                <span className="text-[10.5px] font-bold leading-tight">TrxWinGo</span>
-                <span className="text-[10.5px] font-bold leading-tight">{item.label}</span>
+                <Clock className={`w-6 h-6 mb-1 ${active ? 'text-white' : 'text-[#6A86B5]'}`} />
+                <span className="text-[10.5px] font-extrabold leading-tight">TrxWinGo</span>
+                <span className="text-[10.5px] font-extrabold leading-tight">{item.label}</span>
               </button>
             );
           })}
         </div>
 
         {/* Navy & Red Ticket Draw Card */}
-        <div className="relative rounded-2xl coral-banner-gradient border-b-2 border-[#E60012] p-3.5 text-white shadow-md overflow-hidden">
+        <div className="relative rounded-2xl l7-navy-red-card p-3.5 text-white overflow-hidden">
           <div className="flex items-center justify-between gap-1.5">
             <div className="flex items-center gap-1.5">
               <span className="rounded-md border border-white/60 px-2 py-0.5 text-[11px] font-bold">
@@ -333,7 +326,7 @@ export const TrxWinGoPage: React.FC = () => {
               <ChipBall
                 key={item.period}
                 value={item.number}
-                variant="red"
+                variant={item.number === 0 ? 'blue' : getTrxBallVariant(item.number)}
                 size="lg"
               />
             ))}
@@ -368,28 +361,28 @@ export const TrxWinGoPage: React.FC = () => {
             <button
               type="button"
               onClick={() => openSlip('TRX:Green', 'Green')}
-              className="py-2.5 rounded-tr-xl rounded-bl-xl rounded-tl-md rounded-br-md bg-[#16B964] text-white text-sm font-bold shadow-xs active:scale-95 cursor-pointer"
+              className="py-2.5 rounded-xl bg-gradient-to-b from-[#08D22E] to-[#00AA1D] text-white text-[15px] font-extrabold shadow-sm active:scale-95 cursor-pointer"
             >
               Green
             </button>
             <button
               type="button"
               onClick={() => openSlip('TRX:Violet', 'Violet')}
-              className="py-2.5 rounded-lg bg-[#9B51E0] text-white text-sm font-bold shadow-xs active:scale-95 cursor-pointer"
+              className="py-2.5 rounded-xl bg-gradient-to-b from-[#A529FF] to-[#8100EC] text-white text-[15px] font-extrabold shadow-sm active:scale-95 cursor-pointer"
             >
               Violet
             </button>
             <button
               type="button"
               onClick={() => openSlip('TRX:Red', 'Red')}
-              className="py-2.5 rounded-tl-xl rounded-br-xl rounded-tr-md rounded-bl-md bg-[#F64444] text-white text-sm font-bold shadow-xs active:scale-95 cursor-pointer"
+              className="py-2.5 rounded-xl bg-gradient-to-b from-[#FF2A3D] to-[#E60012] text-white text-[15px] font-extrabold shadow-sm active:scale-95 cursor-pointer"
             >
               Red
             </button>
           </div>
 
-          {/* 0–9 Glossy Chip Balls */}
-          <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3 grid grid-cols-5 gap-y-3 gap-x-2 justify-items-center">
+          {/* 0–9 Gold-Rimmed Glossy Balls */}
+          <div className="rounded-2xl bg-[#EBF0FA] border border-[#DCE5F7] p-3 grid grid-cols-5 gap-y-3 gap-x-2 justify-items-center">
             {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
               <ChipBall
                 key={num}
@@ -407,39 +400,40 @@ export const TrxWinGoPage: React.FC = () => {
             <button
               type="button"
               onClick={handleRandom}
-              className="px-3 py-1.5 rounded-lg border border-[#E60012] text-[#E60012] text-xs font-bold shrink-0 hover:bg-rose-50 cursor-pointer"
+              className="px-3 py-1.5 rounded-xl border-[1.5px] border-[#FF1226] bg-white text-[#FF1226] text-[13px] font-extrabold shrink-0 inline-flex items-center gap-1 hover:bg-rose-50 cursor-pointer"
             >
-              Random
+              <Shuffle className="w-3.5 h-3.5" />
+              <span>Random</span>
             </button>
             {MULTIPLIERS.map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setQuickMult(m)}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-bold shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl text-[13px] font-extrabold shrink-0 cursor-pointer ${
                   quickMult === m
-                    ? 'bg-[#16B964] text-white'
-                    : 'bg-[#F3F6FB] text-[#061852] border border-slate-200'
+                    ? 'bg-[#00C833] text-white shadow-xs'
+                    : 'bg-white text-[#061852] border border-slate-200'
                 }`}
               >
-                x{m}
+                X{m}
               </button>
             ))}
           </div>
 
           {/* Big / Small Split Button */}
-          <div className="grid grid-cols-2 rounded-full overflow-hidden shadow-xs">
+          <div className="grid grid-cols-2 rounded-full overflow-hidden shadow-sm">
             <button
               type="button"
               onClick={() => openSlip('TRX:Big', 'Big')}
-              className="py-2.5 bg-[#FFA11B] text-white text-sm font-extrabold active:opacity-90 cursor-pointer"
+              className="py-2.5 bg-gradient-to-b from-[#FFBF1A] to-[#FFA200] text-white text-[15px] font-extrabold active:opacity-90 cursor-pointer"
             >
               Big
             </button>
             <button
               type="button"
               onClick={() => openSlip('TRX:Small', 'Small')}
-              className="py-2.5 bg-[#47A2FF] text-white text-sm font-extrabold active:opacity-90 cursor-pointer"
+              className="py-2.5 bg-gradient-to-b from-[#0FA3FF] to-[#0082EC] text-white text-[15px] font-extrabold active:opacity-90 cursor-pointer"
             >
               Small
             </button>
@@ -461,10 +455,10 @@ export const TrxWinGoPage: React.FC = () => {
                 key={t.id}
                 type="button"
                 onClick={() => setHistoryTab(t.id)}
-                className={`py-2.5 rounded-xl text-xs font-bold shadow-sm cursor-pointer ${
+                className={`py-2.5 rounded-xl text-[13px] font-extrabold shadow-sm cursor-pointer ${
                   active
-                    ? 'l7-cta-gradient text-white'
-                    : 'bg-white text-slate-600 border border-slate-200'
+                    ? 'l7-red-blue-grad text-white shadow-md'
+                    : 'bg-white text-[#061852] border border-slate-200'
                 }`}
               >
                 {t.label}

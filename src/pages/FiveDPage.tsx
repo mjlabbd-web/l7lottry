@@ -228,7 +228,7 @@ export const FiveDPage: React.FC = () => {
 
       <div className="px-3 -mt-8 space-y-3">
         {/* 4 Mode Tabs */}
-        <div className="rounded-2xl bg-white p-1.5 grid grid-cols-4 gap-1 shadow-sm border border-slate-200">
+        <div className="rounded-2xl bg-white p-1.5 grid grid-cols-4 gap-1.5 shadow-sm border border-slate-200/80">
           {LOTTERY_INTERVALS.map((item) => {
             const active = mode === item.key;
             return (
@@ -236,21 +236,15 @@ export const FiveDPage: React.FC = () => {
                 key={item.key}
                 type="button"
                 onClick={() => setMode(item.key)}
-                className={`rounded-xl py-2.5 flex flex-col items-center justify-center transition-all cursor-pointer ${
+                className={`rounded-xl py-2.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${
                   active
-                    ? 'l7-cta-gradient text-white shadow-sm'
-                    : 'text-slate-500 hover:bg-slate-50'
+                    ? 'l7-red-blue-grad text-white shadow-md'
+                    : 'text-[#1E3A5F] hover:bg-slate-50'
                 }`}
               >
-                <div
-                  className={`w-8 h-8 rounded-full flex items-center justify-center mb-1 ${
-                    active ? 'bg-white/20 text-white' : 'bg-[#F3F6FB] text-slate-400'
-                  }`}
-                >
-                  <Clock className="w-4.5 h-4.5" />
-                </div>
-                <span className="text-[11px] font-bold leading-tight">5D</span>
-                <span className="text-[11px] font-bold leading-tight">{item.label}</span>
+                <Clock className={`w-6 h-6 mb-1 ${active ? 'text-white' : 'text-[#6A86B5]'}`} />
+                <span className="text-[11px] font-extrabold leading-tight">5D</span>
+                <span className="text-[11px] font-extrabold leading-tight">{item.label}</span>
               </button>
             );
           })}
@@ -258,71 +252,81 @@ export const FiveDPage: React.FC = () => {
 
         {/* Latest Lottery Results Strip (A B C D E = SUM) */}
         <div className="rounded-2xl bg-white px-3.5 py-3 shadow-sm border border-slate-200 flex items-center justify-between gap-2">
-          <div className="text-[11.5px] font-semibold text-slate-500 leading-tight shrink-0">
+          <div className="text-[11.5px] font-bold text-[#061852]/75 leading-tight shrink-0">
             Lottery
             <br />
             results
           </div>
           <div className="flex items-center gap-1.5">
-            {latestDraw.digits.map((digit, i) => (
-              <div key={i} className="flex flex-col items-center gap-0.5">
-                <span className="w-8 h-8 rounded-full bg-[#F3F6FB] border border-slate-300 text-[#061852] text-xs font-extrabold font-mono-num flex items-center justify-center">
-                  {digit}
-                </span>
-                <span className="text-[10px] font-semibold text-slate-500">{letters[i]}</span>
-              </div>
-            ))}
+            {latestDraw.digits.map((digit, i) => {
+              const cls = [0, 3, 6, 8].includes(digit)
+                ? 'l7-gold-ball-green'
+                : [1, 5, 9].includes(digit)
+                ? 'l7-gold-ball-violet'
+                : 'l7-gold-ball-red';
+              return (
+                <div key={i} className="flex flex-col items-center gap-0.5">
+                  <span className={`l7-gold-ball ${cls} w-8 h-8 text-xs !border-2 font-mono-num`}>
+                    <span className="relative z-10">{digit}</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-500">{letters[i]}</span>
+                </div>
+              );
+            })}
             <span className="text-slate-400 font-bold text-xs -mt-3 px-0.5">=</span>
             <div className="flex flex-col items-center gap-0.5 -mt-3">
-              <span className="w-9 h-9 rounded-full l7-cta-gradient text-white text-xs font-black font-mono-num flex items-center justify-center shadow-sm">
+              <span className="w-9 h-9 rounded-full l7-red-blue-grad text-white text-xs font-black font-mono-num flex items-center justify-center shadow-sm border-2 border-[#f7c948]">
                 {latestDraw.sum}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Main 5D Card: Period + 5-Reel Stage + A/B/C/D/E/SUM Controls */}
-        <div className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 space-y-3.5">
+        {/* Navy & Red Period & Countdown Card matching WinGo reference */}
+        <div className="l7-navy-red-card rounded-2xl p-3.5 text-white">
           <div className="flex items-start justify-between gap-2">
             <div className="space-y-1.5">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-medium text-slate-500">Period</span>
+                <span className="text-xs font-semibold text-white/85">Period</span>
                 <button
                   type="button"
                   onClick={() => setHowToOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#E60012] bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#E60012] cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full border border-white/75 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-white cursor-pointer hover:bg-white/20"
                 >
                   <HelpCircle className="w-3 h-3" />
                   <span>How to play</span>
                 </button>
               </div>
-              <div className="text-[17px] font-extrabold font-mono-num tracking-tight text-[#061852]">
+              <div className="text-[16px] font-extrabold font-mono-num tracking-tight text-white">
                 {periodId}
               </div>
             </div>
 
             <div className="text-right space-y-1.5">
-              <div className="text-xs font-medium text-slate-500">Time remaining</div>
+              <div className="text-xs font-bold text-white">Time remaining</div>
               <div className="flex items-center justify-end gap-1 font-mono-num">
-                <span className="w-6 h-7 rounded bg-[#061852] text-white font-black text-base flex items-center justify-center">
+                <span className="w-7 h-8 rounded-md bg-white text-[#061852] font-black text-lg flex items-center justify-center shadow-sm">
                   {mins[0]}
                 </span>
-                <span className="w-6 h-7 rounded bg-[#061852] text-white font-black text-base flex items-center justify-center">
+                <span className="w-7 h-8 rounded-md bg-white text-[#061852] font-black text-lg flex items-center justify-center shadow-sm">
                   {mins[1]}
                 </span>
-                <span className="text-[#E60012] font-black text-base px-0.5">:</span>
-                <span className="w-6 h-7 rounded bg-[#E60012] text-white font-black text-base flex items-center justify-center">
+                <span className="text-white font-black text-lg px-0.5">:</span>
+                <span className="w-7 h-8 rounded-md bg-white text-[#061852] font-black text-lg flex items-center justify-center shadow-sm">
                   {secs[0]}
                 </span>
-                <span className="w-6 h-7 rounded bg-[#E60012] text-white font-black text-base flex items-center justify-center">
+                <span className="w-7 h-8 rounded-md bg-white text-[#061852] font-black text-lg flex items-center justify-center shadow-sm">
                   {secs[1]}
                 </span>
               </div>
             </div>
           </div>
+        </div>
 
-          {/* 5-Reel Stage harmonized with Deep Navy + Crimson Red */}
-          <div className="relative rounded-xl bg-gradient-to-r from-[#061852] via-[#00227A] to-[#E60012] p-2 shadow-inner">
+        {/* Main 5D Card: 5-Reel Stage + A/B/C/D/E/SUM Controls */}
+        <div className="rounded-2xl bg-white p-3.5 shadow-sm border border-slate-200 space-y-3.5">
+          {/* 5-Reel Stage harmonized with Royal Navy + Crimson Red */}
+          <div className="relative rounded-xl bg-gradient-to-r from-[#002285] via-[#061C6E] to-[#C8001A] p-2 shadow-inner">
             <div className="rounded-lg bg-[#05123D] p-1.5 grid grid-cols-5 gap-1.5 relative overflow-hidden">
               {latestDraw.digits.map((digit, i) => {
                 const isFirst = i === 0;
@@ -372,8 +376,8 @@ export const FiveDPage: React.FC = () => {
                   onClick={() => setPosTab(t)}
                   className={`px-3.5 py-2 text-sm font-extrabold transition-all cursor-pointer ${
                     active
-                      ? 'l7-cta-gradient text-white rounded-t-2xl rounded-b-sm shadow-xs'
-                      : 'text-slate-600 bg-[#F3F6FB] rounded-t-xl border border-b-0 border-slate-200'
+                      ? 'l7-red-blue-grad text-white rounded-t-2xl rounded-b-sm shadow-sm'
+                      : 'text-slate-600 bg-[#EBF0FA] rounded-t-xl border border-b-0 border-[#DCE5F7]'
                   }`}
                 >
                   {t}
@@ -387,49 +391,56 @@ export const FiveDPage: React.FC = () => {
             <button
               type="button"
               onClick={() => openSlip(`5D:${posTab}:Big`, `${posTab} Big 2X`)}
-              className="py-2 rounded-lg bg-[#FFA745] text-white text-xs font-extrabold shadow-xs active:scale-95 cursor-pointer"
+              className="py-2 rounded-xl bg-gradient-to-b from-[#FFBF1A] to-[#FFA200] text-white text-xs font-extrabold shadow-sm active:scale-95 cursor-pointer"
             >
               Big 2X
             </button>
             <button
               type="button"
               onClick={() => openSlip(`5D:${posTab}:Small`, `${posTab} Small 2X`)}
-              className="py-2 rounded-lg bg-[#3B82F6] text-white text-xs font-extrabold shadow-xs active:scale-95 cursor-pointer"
+              className="py-2 rounded-xl bg-gradient-to-b from-[#0FA3FF] to-[#0082EC] text-white text-xs font-extrabold shadow-sm active:scale-95 cursor-pointer"
             >
               Small 2X
             </button>
             <button
               type="button"
               onClick={() => openSlip(`5D:${posTab}:Odd`, `${posTab} Odd 2X`)}
-              className="py-2 rounded-lg bg-[#F43F5E] text-white text-xs font-extrabold shadow-xs active:scale-95 cursor-pointer"
+              className="py-2 rounded-xl bg-gradient-to-b from-[#FF2A3D] to-[#E60012] text-white text-xs font-extrabold shadow-sm active:scale-95 cursor-pointer"
             >
               Odd 2X
             </button>
             <button
               type="button"
               onClick={() => openSlip(`5D:${posTab}:Even`, `${posTab} Even 2X`)}
-              className="py-2 rounded-lg bg-[#14B86A] text-white text-xs font-extrabold shadow-xs active:scale-95 cursor-pointer"
+              className="py-2 rounded-xl bg-gradient-to-b from-[#08D22E] to-[#00AA1D] text-white text-xs font-extrabold shadow-sm active:scale-95 cursor-pointer"
             >
               Even 2X
             </button>
           </div>
 
-          {/* 0–9 Number Circles (9X) for A–E positions */}
+          {/* 0–9 Gold-Rimmed Glossy Balls (9X) for A–E positions */}
           {posTab !== 'SUM' && (
-            <div className="grid grid-cols-5 gap-y-3 gap-x-2 justify-items-center pt-1">
-              {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => openSlip(`5D:${posTab}:${n}`, `${posTab} Number ${n} (9X)`)}
-                  className="flex flex-col items-center active:scale-90 transition-transform cursor-pointer"
-                >
-                  <span className="w-10 h-10 rounded-full border border-slate-300 bg-[#F3F6FB] text-[#061852] font-bold text-sm font-mono-num flex items-center justify-center hover:border-[#E60012] hover:text-[#E60012] hover:bg-rose-50">
-                    {n}
-                  </span>
-                  <span className="mt-1 text-[10.5px] font-semibold text-slate-500">9X</span>
-                </button>
-              ))}
+            <div className="rounded-2xl bg-[#EBF0FA] border border-[#DCE5F7] p-3 grid grid-cols-5 gap-y-3 gap-x-2 justify-items-center">
+              {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => {
+                const cls = [0, 3, 6, 8].includes(n)
+                  ? 'l7-gold-ball-green'
+                  : [1, 5, 9].includes(n)
+                  ? 'l7-gold-ball-violet'
+                  : 'l7-gold-ball-red';
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => openSlip(`5D:${posTab}:${n}`, `${posTab} Number ${n} (9X)`)}
+                    className="flex flex-col items-center active:scale-90 transition-transform cursor-pointer"
+                  >
+                    <span className={`l7-gold-ball ${cls} w-12 h-12 text-[22px] font-mono-num`}>
+                      <span className="relative z-10">{n}</span>
+                    </span>
+                    <span className="mt-1 text-[10.5px] font-bold text-[#061852]/75">9X</span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -449,10 +460,10 @@ export const FiveDPage: React.FC = () => {
                 key={t.id}
                 type="button"
                 onClick={() => setHistoryTab(t.id)}
-                className={`py-2.5 rounded-xl text-xs font-bold shadow-sm cursor-pointer ${
+                className={`py-2.5 rounded-xl text-[13px] font-extrabold shadow-sm cursor-pointer ${
                   active
-                    ? 'l7-cta-gradient text-white'
-                    : 'bg-white text-slate-600 border border-slate-200'
+                    ? 'l7-red-blue-grad text-white shadow-md'
+                    : 'bg-white text-[#061852] border border-slate-200'
                 }`}
               >
                 {t.label}

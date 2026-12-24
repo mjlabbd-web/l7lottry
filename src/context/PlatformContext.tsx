@@ -883,10 +883,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           error: `টার্নওভার সম্পূর্ণ হয়নি! (Completed: ৳${compTurnover.toFixed(2)}, Target: ৳${reqTurnover.toFixed(2)}, Remaining: ৳${remTurnover.toFixed(2)})`,
         };
       }
-      if (amount > balance) {
+      if (amount > balanceRef.current) {
         return { ok: false, error: 'Insufficient withdrawable balance. Add funds via Deposit first.' };
       }
-      setBalance((prev) => Number((prev - amount).toFixed(2)));
+      setBalance((prev) => {
+        const next = Number((prev - amount).toFixed(2));
+        balanceRef.current = next;
+        return next;
+      });
       setTotalWithdrawAmount((prev) => prev + amount);
       const tempId = makeOrderNo('WD');
       setTransactions((prev) => [
@@ -909,6 +913,11 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }).then((res) => {
         if (res.ok && res.user) {
           applyServerUserSnapshot(res.user);
+          if (res.transaction) {
+            setTransactions((prev) =>
+              prev.map((t) => (t.id === tempId ? res.transaction! : t))
+            );
+          }
           showToast(`Withdrawal ৳${amount.toFixed(2)} submitted for approval.`, 'success');
         } else if (!res.ok) {
           showToast(res.error || 'Withdrawal rejected by server.', 'error');
@@ -917,7 +926,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
       return { ok: true };
     },
-    [applyServerUserSnapshot, balance, refreshSessionUser, showToast]
+    [applyServerUserSnapshot, refreshSessionUser, showToast]
   );
 
   const placeDemoBet = useCallback(

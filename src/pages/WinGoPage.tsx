@@ -24,10 +24,16 @@ const MULTIPLIERS = [1, 5, 10, 20, 50, 100];
 const BASE_AMOUNTS = [1, 10, 100, 500];
 
 function getBallClass(num: number): string {
-  if (num === 0) return 'wingo-ball-0';
-  if (num === 5) return 'wingo-ball-5';
-  if ([1, 3, 7, 9].includes(num)) return 'wingo-ball-green';
-  return 'wingo-ball-red';
+  if ([0, 3, 6, 8].includes(num)) return 'l7-gold-ball-green';
+  if ([1, 5, 9].includes(num)) return 'l7-gold-ball-violet';
+  return 'l7-gold-ball-red';
+}
+
+function getRecentBallClass(num: number): string {
+  if (num === 0) return 'l7-gold-ball-blue';
+  if ([4, 9, 3, 6].includes(num)) return 'l7-gold-ball-green';
+  if ([1, 5].includes(num)) return 'l7-gold-ball-violet';
+  return 'l7-gold-ball-red';
 }
 
 export const WinGoPage: React.FC = () => {
@@ -360,7 +366,7 @@ export const WinGoPage: React.FC = () => {
           )}
 
           {/* 4 Game Mode Selector Cards */}
-          <div className="grid grid-cols-4 gap-2 bg-white rounded-2xl p-1.5 shadow-sm border border-slate-200">
+          <div className="grid grid-cols-4 gap-1.5 bg-white rounded-2xl p-1.5 shadow-sm border border-slate-200/80">
             {modeTabs.map((item) => {
               const active = mode === item.key;
               return (
@@ -368,63 +374,63 @@ export const WinGoPage: React.FC = () => {
                   key={item.key}
                   type="button"
                   onClick={() => setMode(item.key)}
-                  className={`rounded-xl py-2 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${
+                  className={`rounded-xl py-2.5 px-1 flex flex-col items-center justify-center transition-all cursor-pointer ${
                     active
-                      ? 'l7-cta-gradient text-white shadow-sm'
-                      : 'text-slate-500 hover:bg-slate-50'
+                      ? 'l7-red-blue-grad text-white shadow-md'
+                      : 'text-[#1E3A5F] hover:bg-slate-50'
                   }`}
                 >
-                  <Clock className={`w-5 h-5 mb-1 ${active ? 'text-white' : 'text-slate-400'}`} />
-                  <span className="text-[11px] font-bold leading-tight">{item.line1}</span>
-                  <span className="text-[11px] font-bold leading-tight">{item.line2}</span>
+                  <Clock className={`w-6 h-6 mb-1 ${active ? 'text-white' : 'text-[#6A86B5]'}`} />
+                  <span className="text-[11px] font-extrabold leading-tight">{item.line1}</span>
+                  <span className="text-[11px] font-extrabold leading-tight">{item.line2}</span>
                 </button>
               );
             })}
           </div>
 
           {/* Countdown & Period Card */}
-          <div className="coral-gradient rounded-2xl p-3.5 text-white shadow-md relative overflow-hidden border-b-2 border-[#E60012]">
+          <div className="l7-navy-red-card rounded-2xl p-3.5 text-white relative overflow-hidden">
             <div className="grid grid-cols-2 gap-3 items-center">
               <div className="space-y-2 border-r border-white/25 pr-2">
                 <button
                   type="button"
                   onClick={() => setHowToPlayOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-full border border-white/70 bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold hover:bg-white/20 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full border border-white/75 bg-white/10 px-3 py-1 text-[11px] font-bold hover:bg-white/20 cursor-pointer"
                 >
-                  <HelpCircle className="w-3 h-3" />
+                  <HelpCircle className="w-3.5 h-3.5" />
                   <span>How to play</span>
                 </button>
-                <div className="text-sm font-extrabold">{MODE_LABELS[mode]}</div>
+                <div className="text-[15px] font-extrabold tracking-tight">{MODE_LABELS[mode]}</div>
                 <div className="flex items-center gap-1.5">
                   {lastFive.map((res) => (
                     <span
                       key={res.period}
-                      className={`wingo-ball ${getBallClass(res.number)} w-6 h-6 text-[11px]`}
+                      className={`l7-gold-ball ${getRecentBallClass(res.number)} w-7 h-7 text-[12px] !border-[1.5px]`}
                     >
-                      {res.number}
+                      <span className="relative z-10">{res.number}</span>
                     </span>
                   ))}
                 </div>
               </div>
 
-              <div className="text-right space-y-1.5 pl-1">
-                <div className="text-xs font-semibold text-white/95">Time remaining</div>
+              <div className="text-right space-y-2 pl-1">
+                <div className="text-[13px] font-bold text-white">Time remaining</div>
                 <div className="flex items-center justify-end gap-1 font-mono-num">
-                  <span className="w-6 h-7 rounded bg-white text-[#061852] font-extrabold text-base flex items-center justify-center shadow-sm">
+                  <span className="w-7 h-8 rounded-md bg-white text-[#061852] font-black text-lg flex items-center justify-center shadow-sm">
                     {mins[0]}
                   </span>
-                  <span className="w-6 h-7 rounded bg-white text-[#061852] font-extrabold text-base flex items-center justify-center shadow-sm">
+                  <span className="w-7 h-8 rounded-md bg-white text-[#061852] font-black text-lg flex items-center justify-center shadow-sm">
                     {mins[1]}
                   </span>
-                  <span className="text-white font-extrabold text-base px-0.5">:</span>
-                  <span className="w-6 h-7 rounded bg-white text-[#061852] font-extrabold text-base flex items-center justify-center shadow-sm">
+                  <span className="text-white font-black text-lg px-0.5">:</span>
+                  <span className="w-7 h-8 rounded-md bg-white text-[#061852] font-black text-lg flex items-center justify-center shadow-sm">
                     {secs[0]}
                   </span>
-                  <span className="w-6 h-7 rounded bg-white text-[#061852] font-extrabold text-base flex items-center justify-center shadow-sm">
+                  <span className="w-7 h-8 rounded-md bg-white text-[#061852] font-black text-lg flex items-center justify-center shadow-sm">
                     {secs[1]}
                   </span>
                 </div>
-                <div className="text-[11px] font-bold font-mono-num tracking-tight text-white/95">
+                <div className="text-[12px] font-bold font-mono-num tracking-tight text-white">
                   {periodId}
                 </div>
               </div>
@@ -449,38 +455,38 @@ export const WinGoPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => openSlip('Green')}
-                className="py-2.5 rounded-tr-xl rounded-bl-xl rounded-tl-md rounded-br-md bg-[#16B964] text-white text-sm font-bold shadow-sm active:scale-95 transition-transform cursor-pointer"
+                className="py-2.5 rounded-xl bg-gradient-to-b from-[#08D22E] to-[#00AA1D] text-white text-[15px] font-extrabold shadow-sm active:scale-95 transition-transform cursor-pointer"
               >
                 Green
               </button>
               <button
                 type="button"
                 onClick={() => openSlip('Violet')}
-                className="py-2.5 rounded-lg bg-[#9B51E0] text-white text-sm font-bold shadow-sm active:scale-95 transition-transform cursor-pointer"
+                className="py-2.5 rounded-xl bg-gradient-to-b from-[#A529FF] to-[#8100EC] text-white text-[15px] font-extrabold shadow-sm active:scale-95 transition-transform cursor-pointer"
               >
                 Violet
               </button>
               <button
                 type="button"
                 onClick={() => openSlip('Red')}
-                className="py-2.5 rounded-tl-xl rounded-br-xl rounded-tr-md rounded-bl-md bg-[#F64444] text-white text-sm font-bold shadow-sm active:scale-95 transition-transform cursor-pointer"
+                className="py-2.5 rounded-xl bg-gradient-to-b from-[#FF2A3D] to-[#E60012] text-white text-[15px] font-extrabold shadow-sm active:scale-95 transition-transform cursor-pointer"
               >
                 Red
               </button>
             </div>
 
-            {/* 0 - 9 Number Balls Grid */}
-            <div className="rounded-2xl bg-[#F3F6FB] border border-slate-200 p-3 grid grid-cols-5 gap-y-3 gap-x-2 justify-items-center">
+            {/* 0 - 9 Gold-Rimmed Glossy 3D Balls Grid */}
+            <div className="rounded-2xl bg-[#EBF0FA] border border-[#DCE5F7] p-3 grid grid-cols-5 gap-y-3 gap-x-2 justify-items-center">
               {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((num) => (
                 <button
                   key={num}
                   type="button"
                   onClick={() => openSlip(String(num))}
-                  className={`wingo-ball ${getBallClass(num)} w-12 h-12 text-lg transition-transform active:scale-90 cursor-pointer ${
+                  className={`l7-gold-ball ${getBallClass(num)} w-[52px] h-[52px] text-[24px] transition-transform active:scale-90 cursor-pointer ${
                     highlightedNum === num ? 'ring-4 ring-[#E60012]/50 scale-110' : 'hover:scale-105'
                   }`}
                 >
-                  {num}
+                  <span className="relative z-10">{num}</span>
                 </button>
               ))}
             </div>
@@ -490,9 +496,9 @@ export const WinGoPage: React.FC = () => {
               <button
                 type="button"
                 onClick={handleRandomPick}
-                className="px-2.5 py-1.5 rounded-lg border border-[#E60012] text-[#E60012] text-xs font-bold shrink-0 inline-flex items-center gap-1 hover:bg-rose-50 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl border-[1.5px] border-[#FF1226] bg-white text-[#FF1226] text-[13px] font-extrabold shrink-0 inline-flex items-center gap-1 hover:bg-rose-50 cursor-pointer"
               >
-                <Shuffle className="w-3 h-3" />
+                <Shuffle className="w-3.5 h-3.5" />
                 <span>Random</span>
               </button>
               {MULTIPLIERS.map((m) => (
@@ -500,10 +506,10 @@ export const WinGoPage: React.FC = () => {
                   key={m}
                   type="button"
                   onClick={() => setMultiplier(m)}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold shrink-0 transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-xl text-[13px] font-extrabold shrink-0 transition-colors cursor-pointer ${
                     multiplier === m
-                      ? 'bg-[#16B964] text-white'
-                      : 'bg-[#F3F6FB] text-[#061852] border border-slate-200 hover:bg-slate-200/70'
+                      ? 'bg-[#00C833] text-white shadow-xs'
+                      : 'bg-white text-[#061852] border border-slate-200 hover:bg-slate-50'
                   }`}
                 >
                   X{m}
@@ -516,14 +522,14 @@ export const WinGoPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => openSlip('Big')}
-                className="py-2.5 bg-[#FFA11B] text-white text-sm font-extrabold active:opacity-90 cursor-pointer"
+                className="py-2.5 bg-gradient-to-b from-[#FFBF1A] to-[#FFA200] text-white text-[15px] font-extrabold active:opacity-90 cursor-pointer"
               >
                 Big
               </button>
               <button
                 type="button"
                 onClick={() => openSlip('Small')}
-                className="py-2.5 bg-[#47A2FF] text-white text-sm font-extrabold active:opacity-90 cursor-pointer"
+                className="py-2.5 bg-gradient-to-b from-[#0FA3FF] to-[#0082EC] text-white text-[15px] font-extrabold active:opacity-90 cursor-pointer"
               >
                 Small
               </button>
@@ -597,10 +603,10 @@ export const WinGoPage: React.FC = () => {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id as typeof activeTab)}
-                  className={`py-2.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  className={`py-2.5 px-2 rounded-xl text-[13px] font-extrabold transition-all cursor-pointer ${
                     active
-                      ? 'l7-cta-gradient text-white shadow-sm'
-                      : 'bg-white text-slate-600 border border-slate-200'
+                      ? 'l7-red-blue-grad text-white shadow-md'
+                      : 'bg-white text-[#061852] border border-slate-200'
                   }`}
                 >
                   {tab.label}

@@ -65,6 +65,111 @@
   background: linear-gradient(90deg, #ff1a2d 0%, #d40020 45%, #0b3fb8 100%);
 }
 
+/* Exact Red-to-Royal-Blue active tab gradient matching user reference */
+.l7-red-blue-grad {
+  background: linear-gradient(115deg, #ff0018 0%, #d90429 36%, #0d359e 76%, #002080 100%);
+}
+
+/* Exact Deep Royal Blue-to-Crimson Timer Card matching user reference */
+.l7-navy-red-card {
+  background: linear-gradient(112deg, #002285 0%, #061c6e 50%, #9e001c 86%, #c8001a 100%);
+  box-shadow: 0 6px 16px rgba(6, 24, 82, 0.24), 0 2px 0 rgba(255, 58, 38, 0.9);
+}
+
+/* Glossy 3D Gold-Rimmed Lottery Balls matching user reference */
+.l7-gold-ball {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 1 / 1;
+  border-radius: 9999px;
+  font-weight: 800;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+  border: 3px solid #f7c948;
+  box-shadow:
+    0 0 0 1px #b47800,
+    0 4px 10px rgba(6, 24, 82, 0.28),
+    inset 0 3px 6px rgba(255, 255, 255, 0.62),
+    inset 0 -5px 8px rgba(0, 0, 0, 0.34);
+  overflow: hidden;
+}
+
+.l7-gold-ball::before {
+  content: "";
+  position: absolute;
+  top: 7%;
+  left: 16%;
+  width: 44%;
+  height: 24%;
+  border-radius: 9999px;
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0) 76%);
+  transform: rotate(-26deg);
+  pointer-events: none;
+}
+
+.l7-gold-ball::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 246, 179, 0.58);
+  pointer-events: none;
+}
+
+.l7-gold-ball-green {
+  background: radial-gradient(circle at 32% 24%, #6bff59 0%, #06c216 48%, #006b0f 100%);
+  box-shadow:
+    0 0 0 1px #b47800,
+    0 0 8px rgba(6, 194, 22, 0.3),
+    0 4px 10px rgba(6, 24, 82, 0.28),
+    inset 0 3px 6px rgba(255, 255, 255, 0.55),
+    inset 0 -5px 8px rgba(0, 0, 0, 0.34);
+}
+
+.l7-gold-ball-violet {
+  background: radial-gradient(circle at 32% 24%, #df8cff 0%, #860cf0 50%, #44008c 100%);
+  box-shadow:
+    0 0 0 1px #b47800,
+    0 0 8px rgba(134, 12, 240, 0.32),
+    0 4px 10px rgba(6, 24, 82, 0.28),
+    inset 0 3px 6px rgba(255, 255, 255, 0.55),
+    inset 0 -5px 8px rgba(0, 0, 0, 0.34);
+}
+
+.l7-gold-ball-red {
+  background: radial-gradient(circle at 32% 24%, #ff8278 0%, #f01616 50%, #8f0000 100%);
+  box-shadow:
+    0 0 0 1px #b47800,
+    0 0 8px rgba(240, 22, 22, 0.32),
+    0 4px 10px rgba(6, 24, 82, 0.28),
+    inset 0 3px 6px rgba(255, 255, 255, 0.55),
+    inset 0 -5px 8px rgba(0, 0, 0, 0.34);
+}
+
+.l7-gold-ball-blue {
+  background: radial-gradient(circle at 32% 24%, #7ed4ff 0%, #0a6ff5 52%, #002885 100%);
+}
+
+/* Floating Gold-Bordered White Glossy Bottom Navigation Pill */
+.l7-bottom-pill {
+  background: linear-gradient(180deg, #ffffff 0%, #f7faff 78%, #eaf2ff 100%);
+  border: 2px solid #f5b920;
+  box-shadow:
+    0 0 0 1px rgba(255, 243, 176, 0.7) inset,
+    0 4px 14px rgba(0, 74, 220, 0.32),
+    0 2px 6px rgba(245, 185, 32, 0.35);
+}
+
+/* Golden ribbon banner behind Promotion label */
+.l7-promo-ribbon {
+  position: relative;
+  background: linear-gradient(180deg, #ffe566 0%, #ffbe1a 52%, #e08d00 100%);
+  border: 1px solid #b86f00;
+  box-shadow: 0 2px 6px rgba(184, 111, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
 /* Marquee animation for announcement ticker */
 @keyframes tickerScroll {
   0% {
