@@ -785,7 +785,7 @@ async function hydrateFromSupabase() {
       }
     }
 
-    if (usersRes.data && usersRes.data.length > 0) {
+    if (usersRes.data) {
       store.users = usersRes.data.map((u: Record<string, unknown>) => ({
         id: String(u.id),
         username: String(u.username),
@@ -3197,6 +3197,8 @@ async function startServer() {
         ]);
       } catch (err) {
         console.warn('Supabase reset-all error:', err);
+        res.status(500).json({ ok: false, error: 'Failed to clear Supabase database tables.' });
+        return;
       }
     }
 
