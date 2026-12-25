@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, Mail, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { usePlatform } from '../context/PlatformContext';
+import { TransactionType } from '../types/platform';
 
 interface NotificationItem {
   id: string;
@@ -12,51 +13,7 @@ interface NotificationItem {
   amount?: string;
 }
 
-const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'n1',
-    tab: 'Notification',
-    title: 'Notification of cash withdrawal',
-    time: '2026-12-11 23:14:23',
-    body: 'Your withdrawal has been approved and the funds have been transferred. Please check this. The arrival of funds will be delayed on public holidays',
-  },
-  {
-    id: 'n2',
-    tab: 'Notification',
-    title: 'Apply for withdrawal',
-    time: '2026-12-11 23:03:08',
-    body: 'Your withdrawal request has been sent',
-  },
-  {
-    id: 'n3',
-    tab: 'Notification',
-    title: '"Daily Reward" reward to claim 🎁',
-    time: '2026-12-11 22:51:54',
-    body: 'Your "Daily Reward" reward is ready to claim. Go to the activity page to claim it.',
-  },
-  {
-    id: 'n4',
-    tab: 'Notification',
-    title: 'Recharge Arrival Notification',
-    time: '2026-12-11 22:42:00',
-    body: 'Your account has arrived ',
-    amount: '৳110.00',
-  },
-  {
-    id: 'n5',
-    tab: 'Notification',
-    title: 'Recharge Arrival Notification',
-    time: '2026-12-11 00:56:15',
-    body: 'Your account has arrived ',
-    amount: '৳200.00',
-  },
-  {
-    id: 'n6',
-    tab: 'Notification',
-    title: 'Notification of cash withdrawal',
-    time: '2026-12-10 01:21:21',
-    body: 'Your withdrawal has been approved and the funds have been transferred. Please check this. The arrival of funds will be delayed on public holidays',
-  },
+const INFO_NOTIFICATIONS: NotificationItem[] = [
   {
     id: 'i1',
     tab: 'Information',
@@ -66,17 +23,140 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   },
 ];
 
+function parseNotifTime(ts: string): number {
+  if (!ts) return 0;
+  const iso = ts.includes('T') ? ts : ts.replace(' ', 'T');
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function loadDismissedIds(storageKey: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 export const NotificationPage: React.FC = () => {
   const navigate = useNavigate();
-  const { showToast } = usePlatform();
+  const { user, transactions, showToast } = usePlatform();
 
+  const storageKey = user?.id ? `l7_dismissed_notifs_${user.id}` : 'l7_dismissed_notifs_guest';
   const [tab, setTab] = useState<'Notification' | 'Information'>('Notification');
-  const [items, setItems] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [dismissedIds, setDismissedIds] = useState<string[]>(() => loadDismissedIds(storageKey));
 
-  const visibleItems = items.filter((it) => it.tab === tab);
+  useEffect(() => {
+    setDismissedIds(loadDismissedIds(storageKey));
+  }, [storageKey]);
+
+  const realNotifications = useMemo<NotificationItem[]>(() => {
+    if (!user) return [];
+
+    const derived: NotificationItem[] = [];
+    for (const tx of transactions) {
+      if (tx.type !== TransactionType.DEPOSIT && tx.type !== TransactionType.WITHDRAW) {
+        continue;
+      }
+
+      const rawStatus = String(tx.status || '').toLowerCase();
+      const isPending = rawStatus.includes('pending');
+      const isRejected = rawStatus.includes('reject') || rawStatus.includes('fail');
+      const statusKey = isPending ? 'pending' : isRejected ? 'rejected' : 'completed';
+
+      const amt = Number(
+        tx.type === TransactionType.DEPOSIT && tx.receivedAmount != null
+          ? tx.receivedAmount
+          : tx.amount
+      );
+      const formattedAmt = Number.isFinite(amt) ? `৳${amt.toFixed(2)}` : undefined;
+      const remark = tx.remark ? tx.remark.trim() : '';
+
+      if (tx.type === TransactionType.DEPOSIT) {
+        if (isPending) {
+          derived.push({
+            id: `tx-${tx.id}-${statusKey}`,
+            tab: 'Notification',
+            title: 'Apply for recharge',
+            time: tx.timestamp,
+            body: 'Your recharge request has been submitted and is pending review. ',
+            amount: formattedAmt,
+          });
+        } else if (isRejected) {
+          derived.push({
+            id: `tx-${tx.id}-${statusKey}`,
+            tab: 'Notification',
+            title: 'Recharge request rejected',
+            time: tx.timestamp,
+            body: `Your recharge request could not be approved.${remark ? ` Reason: ${remark}` : ''} `,
+            amount: formattedAmt,
+          });
+        } else {
+          derived.push({
+            id: `tx-${tx.id}-${statusKey}`,
+            tab: 'Notification',
+            title: 'Recharge Arrival Notification',
+            time: tx.timestamp,
+            body: 'Your account has arrived ',
+            amount: formattedAmt,
+          });
+        }
+      } else {
+        if (isPending) {
+          derived.push({
+            id: `tx-${tx.id}-${statusKey}`,
+            tab: 'Notification',
+            title: 'Apply for withdrawal',
+            time: tx.timestamp,
+            body: 'Your withdrawal request has been sent. ',
+            amount: formattedAmt,
+          });
+        } else if (isRejected) {
+          derived.push({
+            id: `tx-${tx.id}-${statusKey}`,
+            tab: 'Notification',
+            title: 'Withdrawal request rejected',
+            time: tx.timestamp,
+            body: `Your withdrawal request was rejected and the amount has been refunded.${remark ? ` Reason: ${remark}` : ''} `,
+            amount: formattedAmt,
+          });
+        } else {
+          derived.push({
+            id: `tx-${tx.id}-${statusKey}`,
+            tab: 'Notification',
+            title: 'Notification of cash withdrawal',
+            time: tx.timestamp,
+            body: 'Your withdrawal has been approved and the funds have been transferred. Please check this. The arrival of funds will be delayed on public holidays. ',
+            amount: formattedAmt,
+          });
+        }
+      }
+    }
+
+    derived.sort((a, b) => parseNotifTime(b.time) - parseNotifTime(a.time));
+    return derived;
+  }, [user, transactions]);
+
+  const dismissedSet = useMemo(() => new Set(dismissedIds), [dismissedIds]);
+
+  const visibleItems = (tab === 'Notification' ? realNotifications : INFO_NOTIFICATIONS).filter(
+    (it) => !dismissedSet.has(it.id)
+  );
 
   const handleDelete = (id: string) => {
-    setItems((prev) => prev.filter((it) => it.id !== id));
+    setDismissedIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev, id];
+      try {
+        window.localStorage.setItem(storageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
     showToast('Notification deleted', 'info');
   };
 
