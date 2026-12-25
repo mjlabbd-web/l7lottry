@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -29,6 +29,7 @@ import {
   Settings2,
   ShieldCheck,
   Sliders,
+  Smartphone,
   Trash2,
   Users,
   Wallet,
@@ -46,6 +47,7 @@ import {
 import {
   AdminOverviewPayload,
   AdminUserRecord,
+  DepositNumberItem,
   GiftCodeRecord,
   HomeBannerItem,
   LotteryOverridesMap,
@@ -358,6 +360,19 @@ export const AdminPage: React.FC = () => {
   const [newBannerSrc, setNewBannerSrc] = useState('');
   const [newBannerAlt, setNewBannerAlt] = useState('');
 
+  // Draft deposit numbers (bKash & Nagad)
+  const depInitRef = useRef(false);
+  const [depositNumbersDraft, setDepositNumbersDraft] = useState<DepositNumberItem[]>([]);
+  const [depFilter, setDepFilter] = useState<'All' | 'bKash' | 'Nagad'>('All');
+  const [newDepMethod, setNewDepMethod] = useState<'bKash' | 'Nagad'>('bKash');
+  const [newDepLabel, setNewDepLabel] = useState('');
+  const [newDepNumber, setNewDepNumber] = useState('');
+  const [newDepMin, setNewDepMin] = useState('300');
+  const [newDepMax, setNewDepMax] = useState('50000');
+  const [quickBkashNo, setQuickBkashNo] = useState('');
+  const [quickNagadNo, setQuickNagadNo] = useState('');
+  const [savingDepositNumbers, setSavingDepositNumbers] = useState(false);
+
   // Gift Codes state
   const [gcCode, setGcCode] = useState('');
   const [gcAmount, setGcAmount] = useState('50');
@@ -397,6 +412,10 @@ export const AdminPage: React.FC = () => {
         setOverview(res as AdminOverviewPayload);
         setSiteDraft((prev) => prev || res.site);
         setBannersDraft((prev) => (prev.length > 0 ? prev : res.site.banners));
+        if (!depInitRef.current && Array.isArray(res.site.depositNumbers)) {
+          depInitRef.current = true;
+          setDepositNumbersDraft(res.site.depositNumbers);
+        }
       } else if (res.error?.toLowerCase().includes('auth')) {
         setAuthenticated(false);
       }
@@ -649,10 +668,11 @@ export const AdminPage: React.FC = () => {
     if (!siteDraft) return;
     setSavingSite(true);
     try {
+      const { depositNumbers: _omitDepositNumbers, ...siteWithoutDepositNumbers } = siteDraft;
       const res = await apiRequest<{ site: SiteSettings }>('/api/admin/site', {
         method: 'POST',
         authScope: 'admin',
-        body: JSON.stringify({ ...siteDraft, banners: bannersDraft }),
+        body: JSON.stringify({ ...siteWithoutDepositNumbers, banners: bannersDraft }),
       });
       if (!res.ok) {
         showToast(res.error || 'Could not save site settings', 'error');
@@ -687,6 +707,114 @@ export const AdminPage: React.FC = () => {
     } finally {
       setSavingSite(false);
     }
+  };
+
+  // Deposit Numbers (bKash & Nagad) live save & CRUD
+  const saveDepositNumbers = async (nextList: DepositNumberItem[], successMsg: string) => {
+    setSavingDepositNumbers(true);
+    try {
+      const res = await apiRequest<{ site: SiteSettings }>('/api/admin/site', {
+        method: 'POST',
+        authScope: 'admin',
+        body: JSON.stringify({ depositNumbers: nextList }),
+      });
+      if (!res.ok || !res.site) {
+        showToast(res.error || 'Could not save deposit numbers.', 'error');
+        return false;
+      }
+      const saved = Array.isArray(res.site.depositNumbers) ? res.site.depositNumbers : nextList;
+      depInitRef.current = true;
+      setDepositNumbersDraft(saved);
+      setSiteDraft(res.site);
+      setOverview((prev) => (prev ? { ...prev, site: res.site } : prev));
+      showToast(successMsg, 'success');
+      return true;
+    } finally {
+      setSavingDepositNumbers(false);
+    }
+  };
+
+  const handleAddDepositNumber = async () => {
+    const cleanedNo = newDepNumber.replace(/\s+/g, '').trim();
+    if (cleanedNo.length < 6) {
+      showToast('Enter a valid bKash/Nagad number.', 'error');
+      return;
+    }
+    const min = Math.max(1, Math.floor(Number(newDepMin) || 100));
+    const max = Math.max(min, Math.floor(Number(newDepMax) || 50000));
+    const label =
+      newDepLabel.trim().slice(0, 40) ||
+      `${newDepMethod} #${depositNumbersDraft.filter((d) => d.method === newDepMethod).length + 1}`;
+    const newItem: DepositNumberItem = {
+      id: `dep-${newDepMethod.toLowerCase()}-${Date.now()}`,
+      method: newDepMethod,
+      label,
+      walletNo: cleanedNo,
+      min,
+      max,
+      active: true,
+    };
+    const nextList = [newItem, ...depositNumbersDraft];
+    const ok = await saveDepositNumbers(nextList, `${newDepMethod} number added & pushed LIVE!`);
+    if (ok) {
+      setNewDepLabel('');
+      setNewDepNumber('');
+    }
+  };
+
+  const handleQuickReplaceMethod = async (target: 'bKash' | 'Nagad', rawNo: string) => {
+    const cleanedNo = rawNo.replace(/\s+/g, '').trim();
+    if (cleanedNo.length < 6) {
+      showToast(`Enter a valid ${target} number first.`, 'error');
+      return;
+    }
+    const hasTarget = depositNumbersDraft.some((d) => d.method === target);
+    const nextList: DepositNumberItem[] = hasTarget
+      ? depositNumbersDraft.map((d) =>
+          d.method === target ? { ...d, walletNo: cleanedNo, active: true } : d
+        )
+      : [
+          {
+            id: `dep-${target.toLowerCase()}-${Date.now()}`,
+            method: target,
+            label: `${target}-Main`,
+            walletNo: cleanedNo,
+            min: target === 'bKash' ? 300 : 100,
+            max: 50000,
+            active: true,
+          },
+          ...depositNumbersDraft,
+        ];
+    const ok = await saveDepositNumbers(
+      nextList,
+      `All ${target} numbers updated to ${cleanedNo} LIVE!`
+    );
+    if (ok) {
+      if (target === 'bKash') setQuickBkashNo('');
+      else setQuickNagadNo('');
+    }
+  };
+
+  const handleToggleDepositNumber = async (id: string) => {
+    const nextList = depositNumbersDraft.map((d) =>
+      d.id === id ? { ...d, active: !d.active } : d
+    );
+    await saveDepositNumbers(nextList, 'Deposit number status updated LIVE!');
+  };
+
+  const handleDeleteDepositNumber = async (id: string) => {
+    const nextList = depositNumbersDraft.filter((d) => d.id !== id);
+    await saveDepositNumbers(nextList, 'Deposit number removed & synced LIVE!');
+  };
+
+  const handleUpdateDepositNumberField = <K extends keyof DepositNumberItem>(
+    id: string,
+    field: K,
+    value: DepositNumberItem[K]
+  ) => {
+    setDepositNumbersDraft((prev) =>
+      prev.map((d) => (d.id === id ? { ...d, [field]: value } : d))
+    );
   };
 
   const handleAddBanner = () => {
@@ -1892,6 +2020,274 @@ export const AdminPage: React.FC = () => {
                   <div className="text-[11px] font-semibold text-rose-200">Rejected Requests</div>
                   <div className="text-xl font-black font-mono-num text-rose-300">
                     {allFinance.filter((t) => t.status === 'Rejected').length}
+                  </div>
+                </div>
+              </div>
+
+              {/* Deposit Numbers Manager (bKash & Nagad) */}
+              <div className="rounded-2xl bg-[#0C1540] border border-[#1E317A] p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center text-sky-300">
+                      <Smartphone className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-extrabold text-white">
+                        Deposit Numbers (bKash &amp; Nagad)
+                      </h2>
+                      <p className="text-[11px] text-slate-400">
+                        Add, edit, toggle or remove deposit numbers. Saved permanently &amp; updated live for all users.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingDepositNumbers}
+                    onClick={() =>
+                      void saveDepositNumbers(
+                        depositNumbersDraft,
+                        'All deposit numbers saved & pushed LIVE!'
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-extrabold cursor-pointer transition"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingDepositNumbers ? 'Saving...' : 'Save All Numbers Live'}</span>
+                  </button>
+                </div>
+
+                {/* Quick Replace All bKash / Nagad Numbers */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="rounded-xl bg-[#070D29] border border-pink-500/30 p-3 space-y-2">
+                    <div className="text-[11px] font-bold text-pink-300">
+                      Quick Update All bKash Numbers
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        inputMode="tel"
+                        value={quickBkashNo}
+                        onChange={(e) => setQuickBkashNo(e.target.value)}
+                        placeholder="e.g. 017XXXXXXXX"
+                        className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#0C1540] border border-[#1D2E75] text-xs font-mono-num text-white outline-none focus:border-pink-400"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingDepositNumbers}
+                        onClick={() => void handleQuickReplaceMethod('bKash', quickBkashNo)}
+                        className="px-3 py-2 rounded-lg bg-pink-600 hover:bg-pink-500 disabled:opacity-60 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+                      >
+                        Apply All
+                      </button>
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-[#070D29] border border-orange-500/30 p-3 space-y-2">
+                    <div className="text-[11px] font-bold text-orange-300">
+                      Quick Update All Nagad Numbers
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        inputMode="tel"
+                        value={quickNagadNo}
+                        onChange={(e) => setQuickNagadNo(e.target.value)}
+                        placeholder="e.g. 018XXXXXXXX"
+                        className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#0C1540] border border-[#1D2E75] text-xs font-mono-num text-white outline-none focus:border-orange-400"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingDepositNumbers}
+                        onClick={() => void handleQuickReplaceMethod('Nagad', quickNagadNo)}
+                        className="px-3 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 disabled:opacity-60 text-white text-xs font-bold whitespace-nowrap cursor-pointer"
+                      >
+                        Apply All
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Add New Deposit Number Form */}
+                <div className="rounded-xl bg-[#070D29] border border-[#1D2E75] p-3 space-y-2.5">
+                  <div className="text-[11px] font-bold text-sky-300">Add New Deposit Number</div>
+                  <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
+                    <select
+                      value={newDepMethod}
+                      onChange={(e) => setNewDepMethod(e.target.value === 'Nagad' ? 'Nagad' : 'bKash')}
+                      className="px-2.5 py-2 rounded-lg bg-[#0C1540] border border-[#1D2E75] text-xs font-bold text-white outline-none focus:border-sky-400"
+                    >
+                      <option value="bKash">bKash</option>
+                      <option value="Nagad">Nagad</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={newDepLabel}
+                      onChange={(e) => setNewDepLabel(e.target.value)}
+                      placeholder="Label (e.g. Agent-1)"
+                      className="px-2.5 py-2 rounded-lg bg-[#0C1540] border border-[#1D2E75] text-xs text-white outline-none focus:border-sky-400"
+                    />
+                    <input
+                      type="text"
+                      inputMode="tel"
+                      value={newDepNumber}
+                      onChange={(e) => setNewDepNumber(e.target.value)}
+                      placeholder="Number (01...)"
+                      className="col-span-2 sm:col-span-1 px-2.5 py-2 rounded-lg bg-[#0C1540] border border-[#1D2E75] text-xs font-mono-num text-white outline-none focus:border-sky-400"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      value={newDepMin}
+                      onChange={(e) => setNewDepMin(e.target.value)}
+                      placeholder="Min"
+                      className="px-2.5 py-2 rounded-lg bg-[#0C1540] border border-[#1D2E75] text-xs font-mono-num text-white outline-none focus:border-sky-400"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      value={newDepMax}
+                      onChange={(e) => setNewDepMax(e.target.value)}
+                      placeholder="Max"
+                      className="px-2.5 py-2 rounded-lg bg-[#0C1540] border border-[#1D2E75] text-xs font-mono-num text-white outline-none focus:border-sky-400"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingDepositNumbers}
+                      onClick={() => void handleAddDepositNumber()}
+                      className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-500 disabled:opacity-60 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Filter + Saved Numbers List */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-slate-300">
+                      Saved Deposit Numbers ({depositNumbersDraft.length})
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {(['All', 'bKash', 'Nagad'] as const).map((mf) => (
+                        <button
+                          key={mf}
+                          type="button"
+                          onClick={() => setDepFilter(mf)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                            depFilter === mf
+                              ? 'bg-[#2563EB] border-sky-300 text-white'
+                              : 'bg-[#070D29] border-[#1D2E75] text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {mf}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                    {depositNumbersDraft
+                      .filter((d) => depFilter === 'All' || d.method === depFilter)
+                      .map((item) => (
+                        <div
+                          key={item.id}
+                          className={`rounded-xl border p-2.5 grid grid-cols-2 sm:grid-cols-12 gap-2 items-center ${
+                            item.active
+                              ? 'bg-[#070D29] border-[#1D2E75]'
+                              : 'bg-[#070D29]/50 border-white/10 opacity-70'
+                          }`}
+                        >
+                          <div className="sm:col-span-2 flex items-center gap-1.5">
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                                item.method === 'bKash'
+                                  ? 'bg-pink-500/20 text-pink-300 border border-pink-400/30'
+                                  : 'bg-orange-500/20 text-orange-300 border border-orange-400/30'
+                              }`}
+                            >
+                              {item.method}
+                            </span>
+                          </div>
+                          <input
+                            type="text"
+                            value={item.label}
+                            onChange={(e) =>
+                              handleUpdateDepositNumberField(item.id, 'label', e.target.value)
+                            }
+                            placeholder="Label"
+                            className="sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-[#0C1540] border border-[#1D2E75] text-xs text-white outline-none focus:border-sky-400"
+                          />
+                          <input
+                            type="text"
+                            inputMode="tel"
+                            value={item.walletNo}
+                            onChange={(e) =>
+                              handleUpdateDepositNumberField(item.id, 'walletNo', e.target.value)
+                            }
+                            placeholder="Phone Number"
+                            className="col-span-2 sm:col-span-3 px-2.5 py-1.5 rounded-lg bg-[#0C1540] border border-[#1D2E75] text-xs font-mono-num text-white outline-none focus:border-sky-400"
+                          />
+                          <div className="col-span-2 sm:col-span-2 flex items-center gap-1">
+                            <input
+                              type="number"
+                              min={1}
+                              value={item.min}
+                              onChange={(e) =>
+                                handleUpdateDepositNumberField(
+                                  item.id,
+                                  'min',
+                                  Math.max(1, Math.floor(Number(e.target.value) || 1))
+                                )
+                              }
+                              title="Min amount"
+                              className="w-1/2 px-2 py-1.5 rounded-lg bg-[#0C1540] border border-[#1D2E75] text-[11px] font-mono-num text-white outline-none"
+                            />
+                            <input
+                              type="number"
+                              min={1}
+                              value={item.max}
+                              onChange={(e) =>
+                                handleUpdateDepositNumberField(
+                                  item.id,
+                                  'max',
+                                  Math.max(1, Math.floor(Number(e.target.value) || 1000))
+                                )
+                              }
+                              title="Max amount"
+                              className="w-1/2 px-2 py-1.5 rounded-lg bg-[#0C1540] border border-[#1D2E75] text-[11px] font-mono-num text-white outline-none"
+                            />
+                          </div>
+                          <div className="col-span-2 sm:col-span-2 flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              disabled={savingDepositNumbers}
+                              onClick={() => void handleToggleDepositNumber(item.id)}
+                              className={`px-2 py-1.5 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                                item.active
+                                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
+                                  : 'bg-slate-700/40 border-white/15 text-slate-300'
+                              }`}
+                            >
+                              {item.active ? 'Active' : 'Off'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={savingDepositNumbers}
+                              onClick={() => void handleDeleteDepositNumber(item.id)}
+                              title="Delete number"
+                              className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/30 text-rose-300 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    {depositNumbersDraft.filter((d) => depFilter === 'All' || d.method === depFilter)
+                      .length === 0 && (
+                      <div className="text-center py-4 text-xs text-slate-400">
+                        No deposit numbers added for this filter yet.
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

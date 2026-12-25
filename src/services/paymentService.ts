@@ -44,6 +44,18 @@ export const DEPOSIT_CHANNELS: DepositChannel[] = [
   { id: '66wallet-usdt', name: '66wallet-USDT', range: 'Balance:10 - 50K', min: 10, max: 50000, bonus: 'Bonus: 2%', bonusPct: 2, walletNo: 'TR8uW4nM9pQ2vX7kL5cB1zN6yF3jH8dE4a', method: DepositMethod.USDT },
 ];
 
+export const DEFAULT_DEPOSIT_NUMBERS = DEPOSIT_CHANNELS.filter(
+  (c) => c.method === DepositMethod.NAGAD || c.method === DepositMethod.BKASH
+).map((c) => ({
+  id: c.id,
+  method: (c.method === DepositMethod.BKASH ? 'bKash' : 'Nagad') as 'Nagad' | 'bKash',
+  label: c.name,
+  walletNo: c.walletNo,
+  min: c.min,
+  max: c.max,
+  active: true,
+}));
+
 export const INITIAL_GAME_WALLETS: GameWalletItem[] = [
   { id: 'wingo', name: 'Win Go', balance: 0.0, accent: '#FA4E49' },
   { id: 'k3', name: 'K3 Lottery', balance: 0.0, accent: '#F97316' },

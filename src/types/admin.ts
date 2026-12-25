@@ -8,6 +8,16 @@ export interface HomeBannerItem {
   active: boolean;
 }
 
+export interface DepositNumberItem {
+  id: string;
+  method: 'Nagad' | 'bKash';
+  label: string;
+  walletNo: string;
+  min: number;
+  max: number;
+  active: boolean;
+}
+
 export interface SiteSettings {
   siteName: string;
   announcementText: string;
@@ -25,6 +35,7 @@ export interface SiteSettings {
   minDeposit: number;
   minWithdraw: number;
   banners: HomeBannerItem[];
+  depositNumbers?: DepositNumberItem[];
   updatedAt: string;
 }
 

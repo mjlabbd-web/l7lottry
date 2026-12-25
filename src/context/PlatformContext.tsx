@@ -35,7 +35,7 @@ import {
   getLotteryPeriodId,
   parseLotterySelection,
 } from '../services/lotteryGamesService';
-import { INITIAL_GAME_WALLETS } from '../services/paymentService';
+import { DEFAULT_DEPOSIT_NUMBERS, INITIAL_GAME_WALLETS } from '../services/paymentService';
 import {
   PublicSitePayload,
   SiteSettings,
@@ -127,6 +127,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettings = {
       active: true,
     },
   ],
+  depositNumbers: DEFAULT_DEPOSIT_NUMBERS,
   updatedAt: new Date().toISOString(),
 };
 

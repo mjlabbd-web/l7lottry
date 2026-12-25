@@ -39,6 +39,16 @@ interface HomeBannerItem {
   active: boolean;
 }
 
+interface DepositNumberItem {
+  id: string;
+  method: 'Nagad' | 'bKash';
+  label: string;
+  walletNo: string;
+  min: number;
+  max: number;
+  active: boolean;
+}
+
 interface SiteSettings {
   siteName: string;
   announcementText: string;
@@ -56,6 +66,7 @@ interface SiteSettings {
   minDeposit: number;
   minWithdraw: number;
   banners: HomeBannerItem[];
+  depositNumbers?: DepositNumberItem[];
   updatedAt: string;
 }
 
@@ -674,6 +685,22 @@ function createDefaultSite(): SiteSettings {
         active: true,
       },
     ],
+    depositNumbers: [
+      { id: 'popopay-psna', method: 'Nagad', label: 'PopoPay-PSNA', walletNo: '01603984471', min: 100, max: 25000, active: true },
+      { id: 'onepay-psna', method: 'Nagad', label: 'ONEPAY-PSNA', walletNo: '01603984471', min: 100, max: 30000, active: true },
+      { id: 'rolezpayps-na', method: 'Nagad', label: 'RolezPayPS-NA', walletNo: '01603984471', min: 1000, max: 20000, active: true },
+      { id: 'oppay-na', method: 'Nagad', label: 'OPPAY-NA', walletNo: '01603984471', min: 100, max: 50000, active: true },
+      { id: 'gopay-na', method: 'Nagad', label: 'GOPAY-NA', walletNo: '01603984471', min: 100, max: 50000, active: true },
+      { id: 'gopayps-nagad', method: 'Nagad', label: 'GoPayPS-NAGAD', walletNo: '01603984471', min: 100, max: 50000, active: true },
+      { id: 'ttpay-nagad', method: 'Nagad', label: 'TTPay-NAGAD', walletNo: '01603984471', min: 200, max: 50000, active: true },
+      { id: 'oppay-bk', method: 'bKash', label: 'OPPAY-BK', walletNo: '01604209009', min: 300, max: 30000, active: true },
+      { id: 'gopay-bk', method: 'bKash', label: 'GOPAY-BK', walletNo: '01604209009', min: 500, max: 50000, active: true },
+      { id: 'rolezpayps-bk', method: 'bKash', label: 'RolezPayPS-BK', walletNo: '01604209009', min: 1000, max: 20000, active: true },
+      { id: 'onepay-psbk', method: 'bKash', label: 'ONEPAY-PSBK', walletNo: '01604209009', min: 300, max: 30000, active: true },
+      { id: 'gopayps-bkash', method: 'bKash', label: 'GoPayPS-BKASH', walletNo: '01604209009', min: 500, max: 50000, active: true },
+      { id: 'popopay-psbk', method: 'bKash', label: 'PopoPay-PSBK', walletNo: '01604209009', min: 300, max: 25000, active: true },
+      { id: 'soarpay-psbk', method: 'bKash', label: 'SoarPay-PSBK', walletNo: '01604209009', min: 1000, max: 10000, active: true },
+    ],
     updatedAt: new Date().toISOString(),
   };
 }
@@ -1281,11 +1308,19 @@ function resolvePublicBanners(banners: SiteSettings['banners'] | undefined): Sit
   return legacyOnly ? defaults : banners;
 }
 
+function resolvePublicDepositNumbers(
+  depositNumbers: SiteSettings['depositNumbers'] | undefined
+): DepositNumberItem[] {
+  if (Array.isArray(depositNumbers)) return depositNumbers;
+  return createDefaultSite().depositNumbers || [];
+}
+
 function buildPublicPayload() {
   return {
     site: {
       ...store.site,
       banners: resolvePublicBanners(store.site.banners),
+      depositNumbers: resolvePublicDepositNumbers(store.site.depositNumbers),
     },
     wingoOverridesActive: {
       '30s': false,
@@ -1358,7 +1393,10 @@ function buildAdminOverview() {
         username: owner?.username || b.userId,
       };
     }),
-    site: store.site,
+    site: {
+      ...store.site,
+      depositNumbers: resolvePublicDepositNumbers(store.site.depositNumbers),
+    },
     wingoOverrides: store.wingoOverrides,
     lotteryOverrides: store.lotteryOverrides || {},
     crashControl: store.crashControl,
@@ -2837,6 +2875,26 @@ async function startServer() {
           active: b.active !== false,
         }))
         .filter((b: HomeBannerItem) => Boolean(b.src));
+    }
+
+    if (Array.isArray(body.depositNumbers)) {
+      next.depositNumbers = body.depositNumbers
+        .slice(0, 40)
+        .map((d: Partial<DepositNumberItem>, idx: number) => {
+          const method: 'Nagad' | 'bKash' = d.method === 'bKash' ? 'bKash' : 'Nagad';
+          const min = Math.max(1, Math.floor(Number(d.min) || 100));
+          const max = Math.max(min, Math.floor(Number(d.max) || 50000));
+          return {
+            id: String(d.id || `dep-${method.toLowerCase()}-${Date.now()}-${idx}`).slice(0, 60),
+            method,
+            label: String(d.label || `${method} Agent`).trim().slice(0, 40) || `${method} Agent`,
+            walletNo: String(d.walletNo || '').replace(/\s+/g, '').slice(0, 20),
+            min,
+            max,
+            active: d.active !== false,
+          };
+        })
+        .filter((d: DepositNumberItem) => d.walletNo.length >= 6);
     }
 
     next.updatedAt = new Date().toISOString();

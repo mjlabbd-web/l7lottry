@@ -17,7 +17,7 @@ import { useNavigate } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { PaymentMethodBadge } from '../components/BrandIllustrations';
 import { usePlatform } from '../context/PlatformContext';
-import { DEPOSIT_CHANNELS } from '../services/paymentService';
+import { DEPOSIT_CHANNELS, DepositChannel } from '../services/paymentService';
 import { DepositMethod, TransactionType } from '../types/platform';
 
 const PRESET_AMOUNTS: Record<DepositMethod, { label: string; value: number }[]> = {
@@ -53,13 +53,48 @@ const PRESET_AMOUNTS: Record<DepositMethod, { label: string; value: number }[]> 
 
 export const DepositPage: React.FC = () => {
   const navigate = useNavigate();
-  const { balance, transactions, simulateDeposit, refreshBalance, showToast } = usePlatform();
+  const { balance, transactions, simulateDeposit, refreshBalance, showToast, siteSettings } = usePlatform();
   const historyRef = useRef<HTMLDivElement | null>(null);
 
   const [method, setMethod] = useState<DepositMethod>(DepositMethod.NAGAD);
+  const allChannels = useMemo<DepositChannel[]>(() => {
+    const customList = Array.isArray(siteSettings?.depositNumbers)
+      ? siteSettings.depositNumbers
+      : null;
+
+    const formatRange = (min: number, max: number) => {
+      const fmtMax = max >= 1000 && max % 1000 === 0 ? `${max / 1000}K` : String(max);
+      return `Balance:${min} - ${fmtMax}`;
+    };
+
+    const buildMethodChannels = (target: DepositMethod.NAGAD | DepositMethod.BKASH): DepositChannel[] => {
+      if (customList && customList.length > 0) {
+        const activeItems = customList
+          .filter((item) => item.method === target && item.active !== false && item.walletNo)
+          .map((item) => ({
+            id: item.id,
+            name: item.label,
+            range: formatRange(item.min, item.max),
+            min: item.min,
+            max: item.max,
+            walletNo: item.walletNo,
+            method: target,
+          }));
+        if (activeItems.length > 0) return activeItems;
+      }
+      return DEPOSIT_CHANNELS.filter((c) => c.method === target);
+    };
+
+    return [
+      ...buildMethodChannels(DepositMethod.NAGAD),
+      ...buildMethodChannels(DepositMethod.BKASH),
+      ...DEPOSIT_CHANNELS.filter((c) => c.method === DepositMethod.USDT),
+    ];
+  }, [siteSettings?.depositNumbers]);
+
   const channels = useMemo(
-    () => DEPOSIT_CHANNELS.filter((c) => c.method === method),
-    [method]
+    () => allChannels.filter((c) => c.method === method),
+    [allChannels, method]
   );
   const [selectedChannelId, setSelectedChannelId] = useState<string>(DEPOSIT_CHANNELS[0].id);
   const [amountInput, setAmountInput] = useState<string>('500');
@@ -74,7 +109,10 @@ export const DepositPage: React.FC = () => {
   const [depositSuccessOpen, setDepositSuccessOpen] = useState(false);
 
   const activeChannel =
-    channels.find((c) => c.id === selectedChannelId) || channels[0];
+    channels.find((c) => c.id === selectedChannelId) ||
+    channels[0] ||
+    DEPOSIT_CHANNELS.find((c) => c.method === method) ||
+    DEPOSIT_CHANNELS[0];
 
   const numericAmount = Number(amountInput) || 0;
 
@@ -101,7 +139,7 @@ export const DepositPage: React.FC = () => {
 
   const handleMethodSelect = (next: DepositMethod) => {
     setMethod(next);
-    const first = DEPOSIT_CHANNELS.find((c) => c.method === next);
+    const first = allChannels.find((c) => c.method === next);
     if (first) setSelectedChannelId(first.id);
     if (next === DepositMethod.NAGAD) setAmountInput('500');
     else if (next === DepositMethod.BKASH) setAmountInput('1000');
