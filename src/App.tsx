@@ -68,8 +68,15 @@ const AppRouterInner: React.FC = () => {
     }
   }, [isAdminRoute, isAuthRoute, navigate]);
 
-  // Anti-copy protection across website text & numbers (inputs/textareas stay usable)
+  // Anti-copy protection across user panel (Admin panel allows full text selection & copy)
   useEffect(() => {
+    document.body.classList.toggle('admin-copy-enabled', isAdminRoute);
+    if (isAdminRoute) {
+      return () => {
+        document.body.classList.remove('admin-copy-enabled');
+      };
+    }
+
     const isEditable = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
       const tag = target.tagName;
@@ -83,12 +90,13 @@ const AppRouterInner: React.FC = () => {
     document.addEventListener('contextmenu', prevent);
     document.addEventListener('dragstart', prevent);
     return () => {
+      document.body.classList.remove('admin-copy-enabled');
       document.removeEventListener('copy', prevent);
       document.removeEventListener('cut', prevent);
       document.removeEventListener('contextmenu', prevent);
       document.removeEventListener('dragstart', prevent);
     };
-  }, []);
+  }, [isAdminRoute]);
 
   // Wait briefly for initial session check
   if (!authReady && !isAdminRoute) {

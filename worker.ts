@@ -777,6 +777,31 @@ async function setStateKey(supa: SupabaseClient, key: string, value: unknown): P
   });
 }
 
+const WORKER_DHAKA_OFFSET_MS = 6 * 3600 * 1000;
+const WORKER_MODE_DURATION_SEC: Record<WinGoMode, number> = {
+  '30s': 30,
+  '1m': 60,
+  '3m': 180,
+  '5m': 300,
+};
+
+function getWorkerDhakaPeriodId(mode: WinGoMode, offset = 0): string {
+  const duration = WORKER_MODE_DURATION_SEC[mode] || 30;
+  const durationMs = duration * 1000;
+  const baseSlotStartMs =
+    Math.floor((Date.now() + WORKER_DHAKA_OFFSET_MS) / durationMs) * durationMs;
+  const target = new Date(baseSlotStartMs + offset * durationMs);
+  const datePart = `${target.getUTCFullYear()}${String(target.getUTCMonth() + 1).padStart(
+    2,
+    '0'
+  )}${String(target.getUTCDate()).padStart(2, '0')}`;
+  const secondsToday =
+    target.getUTCHours() * 3600 + target.getUTCMinutes() * 60 + target.getUTCSeconds();
+  const modeCode = mode === '30s' ? '10' : mode === '1m' ? '20' : mode === '3m' ? '30' : '40';
+  const slot = Math.floor(secondsToday / duration) + 51800;
+  return `${datePart}${modeCode}${String(slot).padStart(7, '0')}`;
+}
+
 async function getRecentResults(supa: SupabaseClient | null) {
   const out: Record<WinGoMode, Array<{ period: string; number: number; size: 'Big' | 'Small'; colors: ('green' | 'red' | 'violet')[]; timestamp: string }>> = {
     '30s': [],
@@ -785,6 +810,12 @@ async function getRecentResults(supa: SupabaseClient | null) {
     '5m': [],
   };
   if (!supa) return out;
+  const maxCompleted: Record<WinGoMode, string> = {
+    '30s': getWorkerDhakaPeriodId('30s', -1),
+    '1m': getWorkerDhakaPeriodId('1m', -1),
+    '3m': getWorkerDhakaPeriodId('3m', -1),
+    '5m': getWorkerDhakaPeriodId('5m', -1),
+  };
   try {
     const { data } = await supa
       .from('l7_wingo_results')
@@ -792,11 +823,15 @@ async function getRecentResults(supa: SupabaseClient | null) {
       .order('created_at', { ascending: false })
       .limit(200);
     if (data) {
-      for (const r of data) {
+      const sorted = [...data].sort((a, b) =>
+        String(b.period).localeCompare(String(a.period))
+      );
+      for (const r of sorted) {
         const mode = String(r.mode) as WinGoMode;
-        if (out[mode] && out[mode].length < 50) {
+        const period = String(r.period);
+        if (out[mode] && out[mode].length < 50 && period <= maxCompleted[mode]) {
           out[mode].push({
-            period: String(r.period),
+            period,
             number: Number(r.number),
             size: String(r.size) as 'Big' | 'Small',
             colors: (r.colors as ('green' | 'red' | 'violet')[]) || getColorsForNumber(Number(r.number)),
@@ -851,6 +886,7 @@ async function buildPublicPayload(supa: SupabaseClient | null) {
     crashControl: { hardMode: crash.hardMode !== false },
     supabaseEnabled: Boolean(supa),
     recentResults,
+    serverTimeMs: Date.now(),
   };
 }
 

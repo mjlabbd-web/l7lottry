@@ -25,6 +25,7 @@ import {
   calculateWinGoWinFee,
   evaluateSelectionWin,
   getPeriodId,
+  syncServerClock,
 } from '../services/gameService';
 import {
   LotteryDrawResult,
@@ -359,6 +360,9 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const applyPublicPayload = useCallback((payload: Partial<PublicSitePayload>) => {
+    if (typeof payload.serverTimeMs === 'number') {
+      syncServerClock(payload.serverTimeMs);
+    }
     if (payload.site) {
       setSiteSettings(payload.site);
       siteSettingsRef.current = payload.site;

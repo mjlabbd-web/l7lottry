@@ -148,6 +148,7 @@ export interface PublicSitePayload {
   crashControl: { hardMode: boolean };
   supabaseEnabled: boolean;
   recentResults: Record<WinGoMode, WinGoResult[]>;
+  serverTimeMs?: number;
 }
 
 export interface AdminOverviewPayload {

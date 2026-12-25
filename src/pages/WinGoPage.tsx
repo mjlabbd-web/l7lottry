@@ -9,6 +9,7 @@ import { WinGoResultPopup } from '../components/WinGoResultPopup';
 import { usePlatform } from '../context/PlatformContext';
 import { apiRequest } from '../services/apiClient';
 import {
+  buildSerialWinGoHistory,
   calculateWinGoNetPayout,
   calculateWinGoWinFee,
   createInitialHistory,
@@ -174,18 +175,12 @@ export const WinGoPage: React.FC = () => {
     setPeriodId(pid);
   }, [mode]);
 
-  // Merge authoritative real-time results broadcast from Admin/Server
+  // Merge authoritative real-time results broadcast from Admin/Server in strict serial order
   useEffect(() => {
-    const serverList = recentServerWingoResults[mode];
-    if (!serverList || serverList.length === 0) return;
-    setHistoryByMode((prev) => {
-      const existing = prev[mode] || [];
-      const seen = new Set(serverList.map((r) => r.period));
-      const merged = [...serverList, ...existing.filter((r) => !seen.has(r.period))]
-        .sort((a, b) => b.period.localeCompare(a.period))
-        .slice(0, 50);
-      return { ...prev, [mode]: merged };
-    });
+    setHistoryByMode((prev) => ({
+      ...prev,
+      [mode]: buildSerialWinGoHistory(mode, recentServerWingoResults[mode] || [], prev[mode] || []),
+    }));
   }, [mode, recentServerWingoResults]);
 
   useEffect(() => {
@@ -209,7 +204,7 @@ export const WinGoPage: React.FC = () => {
               const fallback = simulateDrawResult(finishedPeriod);
               setHistoryByMode((prev) => ({
                 ...prev,
-                [mode]: [fallback, ...prev[mode].filter((r) => r.period !== fallback.period)].slice(0, 50),
+                [mode]: buildSerialWinGoHistory(mode, [fallback], prev[mode] || []),
               }));
               void refreshSessionUser();
             }
@@ -218,7 +213,7 @@ export const WinGoPage: React.FC = () => {
           const result = res.result;
           setHistoryByMode((prev) => ({
             ...prev,
-            [mode]: [result, ...prev[mode].filter((r) => r.period !== result.period)].slice(0, 50),
+            [mode]: buildSerialWinGoHistory(mode, [result], prev[mode] || []),
           }));
 
           let totalFee = 0;
@@ -278,7 +273,7 @@ export const WinGoPage: React.FC = () => {
             const fallback = simulateDrawResult(finishedPeriod);
             setHistoryByMode((prev) => ({
               ...prev,
-              [mode]: [fallback, ...prev[mode].filter((r) => r.period !== fallback.period)].slice(0, 50),
+              [mode]: buildSerialWinGoHistory(mode, [fallback], prev[mode] || []),
             }));
             void refreshSessionUser();
           }
@@ -294,6 +289,10 @@ export const WinGoPage: React.FC = () => {
         const finishedPeriod = periodRef.current;
         periodRef.current = nextPeriod;
         setPeriodId(nextPeriod);
+        setHistoryByMode((prev) => ({
+          ...prev,
+          [mode]: buildSerialWinGoHistory(mode, [], prev[mode] || []),
+        }));
         fetchAndSettle(finishedPeriod, 0);
       }
     }, 1000);

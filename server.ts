@@ -1220,6 +1220,31 @@ function resolveAuthoritativeDraw(mode: WinGoMode, period: string): WinGoDrawRec
   return draw;
 }
 
+const SERVER_DHAKA_OFFSET_MS = 6 * 3600 * 1000;
+const SERVER_MODE_DURATION_SEC: Record<WinGoMode, number> = {
+  '30s': 30,
+  '1m': 60,
+  '3m': 180,
+  '5m': 300,
+};
+
+function getServerDhakaPeriodId(mode: WinGoMode, offset = 0): string {
+  const duration = SERVER_MODE_DURATION_SEC[mode] || 30;
+  const durationMs = duration * 1000;
+  const baseSlotStartMs =
+    Math.floor((Date.now() + SERVER_DHAKA_OFFSET_MS) / durationMs) * durationMs;
+  const target = new Date(baseSlotStartMs + offset * durationMs);
+  const datePart = `${target.getUTCFullYear()}${String(target.getUTCMonth() + 1).padStart(
+    2,
+    '0'
+  )}${String(target.getUTCDate()).padStart(2, '0')}`;
+  const secondsToday =
+    target.getUTCHours() * 3600 + target.getUTCMinutes() * 60 + target.getUTCSeconds();
+  const modeCode = mode === '30s' ? '10' : mode === '1m' ? '20' : mode === '3m' ? '30' : '40';
+  const slot = Math.floor(secondsToday / duration) + 51800;
+  return `${datePart}${modeCode}${String(slot).padStart(7, '0')}`;
+}
+
 function getRecentResultsByMode(): Record<WinGoMode, WinGoDrawRecord[]> {
   const out: Record<WinGoMode, WinGoDrawRecord[]> = {
     '30s': [],
@@ -1227,11 +1252,17 @@ function getRecentResultsByMode(): Record<WinGoMode, WinGoDrawRecord[]> {
     '3m': [],
     '5m': [],
   };
+  const maxCompleted: Record<WinGoMode, string> = {
+    '30s': getServerDhakaPeriodId('30s', -1),
+    '1m': getServerDhakaPeriodId('1m', -1),
+    '3m': getServerDhakaPeriodId('3m', -1),
+    '5m': getServerDhakaPeriodId('5m', -1),
+  };
   const all = Object.values(store.wingoResults).sort((a, b) =>
     b.period.localeCompare(a.period)
   );
   for (const r of all) {
-    if (out[r.mode] && out[r.mode].length < 50) {
+    if (out[r.mode] && out[r.mode].length < 50 && r.period <= maxCompleted[r.mode]) {
       out[r.mode].push(r);
     }
   }
@@ -1333,6 +1364,7 @@ function buildPublicPayload() {
     },
     supabaseEnabled: HAS_SUPABASE,
     recentResults: getRecentResultsByMode(),
+    serverTimeMs: Date.now(),
   };
 }
 

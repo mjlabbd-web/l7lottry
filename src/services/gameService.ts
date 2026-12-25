@@ -25,31 +25,58 @@ export function getSizeForNumber(num: number): 'Big' | 'Small' {
   return num >= 5 ? 'Big' : 'Small';
 }
 
+const DHAKA_OFFSET_MS = 6 * 3600 * 1000;
+let serverClockOffsetMs = 0;
+
+export function syncServerClock(serverTimeMs: number): void {
+  if (!Number.isFinite(serverTimeMs) || serverTimeMs <= 0) return;
+  serverClockOffsetMs = serverTimeMs - Date.now();
+}
+
+export function getSyncedNowMs(): number {
+  return Date.now() + serverClockOffsetMs;
+}
+
+function getModeCode(mode: WinGoMode): string {
+  return mode === WinGoMode.SEC_30
+    ? '10'
+    : mode === WinGoMode.MIN_1
+    ? '20'
+    : mode === WinGoMode.MIN_3
+    ? '30'
+    : '40';
+}
+
 export function getPeriodId(mode: WinGoMode, offset = 0): string {
-  const now = new Date();
-  const datePart = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
-    now.getDate()
-  ).padStart(2, '0')}`;
-  const modeCode =
-    mode === WinGoMode.SEC_30
-      ? '10'
-      : mode === WinGoMode.MIN_1
-      ? '20'
-      : mode === WinGoMode.MIN_3
-      ? '30'
-      : '40';
   const duration = MODE_DURATION_SECONDS[mode];
-  const secondsToday = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
-  const slot = Math.floor(secondsToday / duration) + offset + 51800;
-  return `${datePart}${modeCode}${String(slot).padStart(7, '0')}`;
+  const durationMs = duration * 1000;
+  const baseSlotStartMs =
+    Math.floor((getSyncedNowMs() + DHAKA_OFFSET_MS) / durationMs) * durationMs;
+  const target = new Date(baseSlotStartMs + offset * durationMs);
+  const datePart = `${target.getUTCFullYear()}${String(target.getUTCMonth() + 1).padStart(
+    2,
+    '0'
+  )}${String(target.getUTCDate()).padStart(2, '0')}`;
+  const secondsToday =
+    target.getUTCHours() * 3600 + target.getUTCMinutes() * 60 + target.getUTCSeconds();
+  const slot = Math.floor(secondsToday / duration) + 51800;
+  return `${datePart}${getModeCode(mode)}${String(slot).padStart(7, '0')}`;
 }
 
 export function getRemainingSeconds(mode: WinGoMode): number {
-  const now = new Date();
   const duration = MODE_DURATION_SECONDS[mode];
-  const secondsToday = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds();
-  const rem = duration - (secondsToday % duration);
+  const dhakaSec = Math.floor((getSyncedNowMs() + DHAKA_OFFSET_MS) / 1000);
+  const rem = duration - (dhakaSec % duration);
   return rem === 0 ? duration : rem;
+}
+
+function deterministicDigit(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) % 10;
 }
 
 /**
@@ -70,19 +97,51 @@ function cryptoRandomInt(maxExclusive: number): number {
   return Math.floor(Math.random() * maxExclusive);
 }
 
+/**
+ * Always returns the exact consecutive serial history immediately preceding
+ * the current active period (`offset = -1` down to `offset = -count`).
+ * Real server draw results always take precedence; stray future/wrong-date
+ * periods are excluded and any skipped slot is filled deterministically so
+ * period numbers never miss or jump out of order.
+ */
+export function buildSerialWinGoHistory(
+  mode: WinGoMode,
+  serverList: WinGoResult[] = [],
+  existingList: WinGoResult[] = [],
+  count = 50
+): WinGoResult[] {
+  const byPeriod = new Map<string, WinGoResult>();
+  for (const r of existingList) {
+    if (r?.period) byPeriod.set(r.period, r);
+  }
+  for (const r of serverList) {
+    if (r?.period) byPeriod.set(r.period, r);
+  }
+
+  const out: WinGoResult[] = [];
+  const durationMs = MODE_DURATION_SECONDS[mode] * 1000;
+  const nowSyncedMs = getSyncedNowMs();
+  for (let i = 1; i <= count; i++) {
+    const period = getPeriodId(mode, -i);
+    const match = byPeriod.get(period);
+    if (match) {
+      out.push(match);
+    } else {
+      const num = deterministicDigit(`${mode}:${period}`);
+      out.push({
+        period,
+        number: num,
+        size: getSizeForNumber(num),
+        colors: getColorsForNumber(num),
+        timestamp: new Date(nowSyncedMs - i * durationMs).toLocaleTimeString(),
+      });
+    }
+  }
+  return out;
+}
+
 export function createInitialHistory(mode: WinGoMode): WinGoResult[] {
-  return Array.from({ length: 50 }, (_, idx) => {
-    const num = cryptoRandomInt(10);
-    return {
-      period: getPeriodId(mode, -(idx + 1)),
-      number: num,
-      size: getSizeForNumber(num),
-      colors: getColorsForNumber(num),
-      timestamp: new Date(
-        Date.now() - (idx + 1) * MODE_DURATION_SECONDS[mode] * 1000
-      ).toLocaleTimeString(),
-    };
-  });
+  return buildSerialWinGoHistory(mode);
 }
 
 export function simulateDrawResult(period: string): WinGoResult {
