@@ -17,7 +17,6 @@ import {
   getPeriodId,
   getRemainingSeconds,
   MODE_LABELS,
-  simulateDrawResult,
   syncServerClock,
 } from '../services/gameService';
 import { WinGoMode, WinGoResult } from '../types/platform';
@@ -161,6 +160,8 @@ export const WinGoPage: React.FC = () => {
   );
 
   const periodRef = useRef<string>(periodId);
+  const recentServerWingoRef = useRef(recentServerWingoResults);
+  recentServerWingoRef.current = recentServerWingoResults;
   const lastSeenBetsByPeriodRef = useRef<Map<string, typeof activePeriodBets>>(new Map());
   useEffect(() => {
     if (activePeriodBets.length > 0) {
@@ -180,7 +181,9 @@ export const WinGoPage: React.FC = () => {
   useEffect(() => {
     setHistoryByMode((prev) => ({
       ...prev,
-      [mode]: buildSerialWinGoHistory(mode, recentServerWingoResults[mode] || [], prev[mode] || []),
+      [mode]: buildSerialWinGoHistory(mode, recentServerWingoResults[mode] || [], prev[mode] || [], 50, {
+        deferLatestMissing: true,
+      }),
     }));
   }, [mode, recentServerWingoResults]);
 
@@ -202,26 +205,21 @@ export const WinGoPage: React.FC = () => {
             syncServerClock(res.serverTimeMs);
           }
           if (!res.ok || !res.result) {
-            const maxAttempts = res.pending ? 6 : 3;
+            const maxAttempts = res.pending ? 15 : 8;
             if (attempt < maxAttempts) {
               window.setTimeout(
                 () => fetchAndSettle(finishedPeriod, attempt + 1),
-                res.pending ? 700 : 1100
+                res.pending ? 300 : 600
               );
-            } else if (!res.pending) {
-              const fallback = simulateDrawResult(finishedPeriod);
-              setHistoryByMode((prev) => ({
-                ...prev,
-                [mode]: buildSerialWinGoHistory(mode, [fallback], prev[mode] || []),
-              }));
-              void refreshSessionUser();
             }
             return;
           }
           const result = res.result;
           setHistoryByMode((prev) => ({
             ...prev,
-            [mode]: buildSerialWinGoHistory(mode, [result], prev[mode] || []),
+            [mode]: buildSerialWinGoHistory(mode, [result], prev[mode] || [], 50, {
+              deferLatestMissing: true,
+            }),
           }));
 
           let totalFee = 0;
@@ -275,18 +273,20 @@ export const WinGoPage: React.FC = () => {
         })
         .catch(() => {
           if (!active) return;
-          if (attempt < 2) {
-            window.setTimeout(() => fetchAndSettle(finishedPeriod, attempt + 1), 1200);
-          } else {
-            const fallback = simulateDrawResult(finishedPeriod);
-            setHistoryByMode((prev) => ({
-              ...prev,
-              [mode]: buildSerialWinGoHistory(mode, [fallback], prev[mode] || []),
-            }));
-            void refreshSessionUser();
+          if (attempt < 8) {
+            window.setTimeout(() => fetchAndSettle(finishedPeriod, attempt + 1), 600);
           }
         });
     };
+
+    // Ensure the latest completed round uses the real authoritative server/admin result
+    const latestCompleted = getPeriodId(mode, -1);
+    const hasLatestFromServer = (recentServerWingoRef.current[mode] || []).some(
+      (r) => r.period === latestCompleted
+    );
+    if (!hasLatestFromServer) {
+      fetchAndSettle(latestCompleted, 0);
+    }
 
     const timer = setInterval(() => {
       const nextRem = getRemainingSeconds(mode);
@@ -297,10 +297,7 @@ export const WinGoPage: React.FC = () => {
         const finishedPeriod = periodRef.current;
         periodRef.current = nextPeriod;
         setPeriodId(nextPeriod);
-        setHistoryByMode((prev) => ({
-          ...prev,
-          [mode]: buildSerialWinGoHistory(mode, [], prev[mode] || []),
-        }));
+        // Do NOT synthesize a placeholder digit here; wait directly for the authoritative server/admin result
         fetchAndSettle(finishedPeriod, 0);
       }
     }, 1000);

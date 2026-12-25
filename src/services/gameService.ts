@@ -108,7 +108,8 @@ export function buildSerialWinGoHistory(
   mode: WinGoMode,
   serverList: WinGoResult[] = [],
   existingList: WinGoResult[] = [],
-  count = 50
+  count = 50,
+  options?: { deferLatestMissing?: boolean }
 ): WinGoResult[] {
   const byPeriod = new Map<string, WinGoResult>();
   for (const r of existingList) {
@@ -121,11 +122,19 @@ export function buildSerialWinGoHistory(
   const out: WinGoResult[] = [];
   const durationMs = MODE_DURATION_SECONDS[mode] * 1000;
   const nowSyncedMs = getSyncedNowMs();
-  for (let i = 1; i <= count; i++) {
+  const deferLatest = Boolean(options?.deferLatestMissing);
+  const startOffset = 1;
+  const maxOffset = deferLatest && !byPeriod.has(getPeriodId(mode, -1)) ? count + 1 : count;
+
+  for (let i = startOffset; i <= maxOffset; i++) {
     const period = getPeriodId(mode, -i);
     const match = byPeriod.get(period);
     if (match) {
       out.push(match);
+    } else if (deferLatest && i === 1) {
+      // Never flash a synthetic placeholder number for the brand-new just-ended period;
+      // wait cleanly for the authoritative server/admin draw result.
+      continue;
     } else {
       const num = deterministicDigit(`${mode}:${period}`);
       out.push({
@@ -141,7 +150,7 @@ export function buildSerialWinGoHistory(
 }
 
 export function createInitialHistory(mode: WinGoMode): WinGoResult[] {
-  return buildSerialWinGoHistory(mode);
+  return buildSerialWinGoHistory(mode, [], [], 50, { deferLatestMissing: true });
 }
 
 export function simulateDrawResult(period: string): WinGoResult {

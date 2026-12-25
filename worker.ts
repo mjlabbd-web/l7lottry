@@ -1186,17 +1186,37 @@ export default {
       const size = getSizeForNumber(num);
       const colors = getColorsForNumber(num);
 
-      await db.from('l7_wingo_results').upsert({
-        mode,
-        period,
-        number: num,
-        size,
-        colors,
-        is_manipulated: isManipulated,
-      });
+      await db.from('l7_wingo_results').upsert(
+        {
+          mode,
+          period,
+          number: num,
+          size,
+          colors,
+          is_manipulated: isManipulated,
+        },
+        { onConflict: 'mode,period', ignoreDuplicates: true }
+      );
 
-      await settlePendingWinGoBetsW(db, mode, period, num, size, colors);
-      return { period, number: num, size, colors, timestamp: new Date().toLocaleTimeString() };
+      // Re-read authoritative row so concurrent callers never diverge or overwrite an admin override
+      const { data: persisted } = await db
+        .from('l7_wingo_results')
+        .select('*')
+        .eq('mode', mode)
+        .eq('period', period)
+        .maybeSingle();
+
+      const finalNum = persisted ? Number(persisted.number) : num;
+      const finalSize = persisted ? (persisted.size as 'Big' | 'Small') : size;
+      const finalColors = persisted
+        ? (persisted.colors as ('green' | 'red' | 'violet')[])
+        : colors;
+      const finalTs = persisted
+        ? new Date(String(persisted.created_at)).toLocaleTimeString()
+        : new Date().toLocaleTimeString();
+
+      await settlePendingWinGoBetsW(db, mode, period, finalNum, finalSize, finalColors);
+      return { period, number: finalNum, size: finalSize, colors: finalColors, timestamp: finalTs };
     };
 
     const settlePendingLotteryBetsW = async (
