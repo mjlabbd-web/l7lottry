@@ -167,4 +167,5 @@ export interface AdminOverviewPayload {
   supabaseAnonPresent: boolean;
   supabaseServicePresent: boolean;
   adminPasscodeFromEnv: boolean;
+  serverTimeMs?: number;
 }

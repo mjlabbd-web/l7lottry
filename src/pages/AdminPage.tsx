@@ -37,7 +37,13 @@ import {
 } from 'lucide-react';
 import { usePlatform } from '../context/PlatformContext';
 import { apiRequest, setAdminBearerToken } from '../services/apiClient';
-import { getColorsForNumber, getPeriodId, getRemainingSeconds, getSizeForNumber } from '../services/gameService';
+import {
+  getColorsForNumber,
+  getPeriodId,
+  getRemainingSeconds,
+  getSizeForNumber,
+  syncServerClock,
+} from '../services/gameService';
 import {
   getLotteryPeriodId,
   getLotteryRemainingSeconds,
@@ -409,6 +415,9 @@ export const AdminPage: React.FC = () => {
         authScope: 'admin',
       });
       if (res.ok && res.stats) {
+        if (typeof res.serverTimeMs === 'number') {
+          syncServerClock(res.serverTimeMs);
+        }
         setOverview(res as AdminOverviewPayload);
         setSiteDraft((prev) => prev || res.site);
         setBannersDraft((prev) => (prev.length > 0 ? prev : res.site.banners));
@@ -498,6 +507,20 @@ export const AdminPage: React.FC = () => {
                 void fetchOverview();
               }
             )
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'l7_bets' },
+              () => {
+                void fetchOverview();
+              }
+            )
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'l7_transactions' },
+              () => {
+                void fetchOverview();
+              }
+            )
             .subscribe();
           if (!active) {
             supa.removeChannel(ch);
@@ -575,25 +598,30 @@ export const AdminPage: React.FC = () => {
     setOverview(null);
   };
 
-  // WinGo Override
+  // WinGo Override (locked strictly to the exact active period shown to all users)
   const handleSetWingoNumber = async (mode: WinGoMode, num: number | null) => {
-    const res = await apiRequest<{ wingoOverrides: AdminOverviewPayload['wingoOverrides'] }>(
-      '/api/admin/wingo/override',
-      {
-        method: 'POST',
-        authScope: 'admin',
-        body: JSON.stringify({ mode, number: num }),
-      }
-    );
+    const targetPeriod = num === null ? undefined : getPeriodId(mode, 0);
+    const res = await apiRequest<{
+      wingoOverrides: AdminOverviewPayload['wingoOverrides'];
+      serverTimeMs?: number;
+    }>('/api/admin/wingo/override', {
+      method: 'POST',
+      authScope: 'admin',
+      body: JSON.stringify({ mode, number: num, period: targetPeriod }),
+    });
     if (!res.ok) {
       showToast(res.error || 'Failed to update WinGo result', 'error');
       return;
     }
+    if (typeof res.serverTimeMs === 'number') {
+      syncServerClock(res.serverTimeMs);
+    }
+    const lockedPeriod = res.wingoOverrides?.[mode]?.period || targetPeriod;
     setOverview((prev) => (prev ? { ...prev, wingoOverrides: res.wingoOverrides } : prev));
     showToast(
       num === null
         ? `WinGo ${mode} reset to auto draw`
-        : `WinGo ${mode} locked to #${num} (${getSizeForNumber(num)}) for ALL users!`,
+        : `WinGo ${mode} Period ${lockedPeriod} locked to #${num} (${getSizeForNumber(num)}) for ALL users!`,
       'success'
     );
   };
@@ -1476,7 +1504,11 @@ export const AdminPage: React.FC = () => {
               {overview?.wingoOverrides?.[selectedMode] ? (
                 <div className="rounded-xl bg-amber-950/50 border border-amber-400/50 px-4 py-3 flex items-center justify-between gap-2 flex-wrap">
                   <div className="text-xs font-bold text-amber-200">
-                    Next draw for <span className="text-white">{selectedMode}</span> is LOCKED to{' '}
+                    Period{' '}
+                    <span className="font-mono-num text-white">
+                      {overview.wingoOverrides[selectedMode]?.period || activePeriod}
+                    </span>{' '}
+                    (<span className="text-white">{selectedMode}</span>) is LOCKED to{' '}
                     <span className="text-base font-black text-amber-300 mx-1">
                       #{overview.wingoOverrides[selectedMode]?.number}
                     </span>{' '}

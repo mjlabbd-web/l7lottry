@@ -18,6 +18,7 @@ import {
   getRemainingSeconds,
   MODE_LABELS,
   simulateDrawResult,
+  syncServerClock,
 } from '../services/gameService';
 import { WinGoMode, WinGoResult } from '../types/platform';
 
@@ -191,16 +192,23 @@ export const WinGoPage: React.FC = () => {
       !selection.startsWith('TRX:');
 
     const fetchAndSettle = (finishedPeriod: string, attempt: number) => {
-      void apiRequest<{ result?: WinGoResult }>(
+      void apiRequest<{ result?: WinGoResult; pending?: boolean; serverTimeMs?: number }>(
         `/api/wingo/result?mode=${encodeURIComponent(mode)}&period=${encodeURIComponent(finishedPeriod)}`,
         { authScope: 'none' }
       )
         .then((res) => {
           if (!active) return;
+          if (typeof res.serverTimeMs === 'number') {
+            syncServerClock(res.serverTimeMs);
+          }
           if (!res.ok || !res.result) {
-            if (attempt < 2) {
-              window.setTimeout(() => fetchAndSettle(finishedPeriod, attempt + 1), 1200);
-            } else {
+            const maxAttempts = res.pending ? 6 : 3;
+            if (attempt < maxAttempts) {
+              window.setTimeout(
+                () => fetchAndSettle(finishedPeriod, attempt + 1),
+                res.pending ? 700 : 1100
+              );
+            } else if (!res.pending) {
               const fallback = simulateDrawResult(finishedPeriod);
               setHistoryByMode((prev) => ({
                 ...prev,

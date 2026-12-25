@@ -1143,12 +1143,21 @@ export default {
       let num = safeRandomInt(10);
       let isManipulated = false;
 
-      if (ov && (!ov.period || ov.period === period)) {
+      const ovMatches =
+        Boolean(ov) &&
+        (ov!.period ? ov!.period === period : period >= getWorkerDhakaPeriodId(mode, -1));
+
+      if (ov && ovMatches) {
         num = Math.max(0, Math.min(9, Math.floor(ov.number)));
         isManipulated = true;
         delete overrides[mode];
         await setStateKey(db, 'wingo_overrides', overrides);
-      } else if (wingoPending.length > 0) {
+      } else if (ov && ov.period && ov.period < period) {
+        delete overrides[mode];
+        await setStateKey(db, 'wingo_overrides', overrides);
+      }
+
+      if (!isManipulated && wingoPending.length > 0) {
         const totalStake = wingoPending.reduce((sum, b) => sum + Number(b.amount || 0), 0);
         const scored: { num: number; payout: number }[] = [];
         for (let n = 0; n <= 9; n++) {
@@ -1363,9 +1372,17 @@ export default {
         return json({ ok: false, error: 'Invalid mode or period' }, 400);
       }
 
+      const maxCompleted = getWorkerDhakaPeriodId(mode, -1);
+      if (period > maxCompleted) {
+        return json(
+          { ok: false, pending: true, serverTimeMs: Date.now(), error: 'Round is still in progress' },
+          202
+        );
+      }
+
       if (supa) {
         const result = await resolveWinGoDrawW(supa, mode, period);
-        return json({ ok: true, result });
+        return json({ ok: true, serverTimeMs: Date.now(), result });
       }
 
       const fallbackNum = safeRandomInt(10);
@@ -2552,6 +2569,7 @@ export default {
           supabaseAnonPresent: Boolean(supabaseAnonKey),
           supabaseServicePresent: Boolean(env.SUPABASE_SERVICE_ROLE_KEY),
           adminPasscodeFromEnv: Boolean(adminPasscodeEnv),
+          serverTimeMs: Date.now(),
         });
       }
 
@@ -2564,6 +2582,7 @@ export default {
           {}
         );
         const rawNum = body.number;
+        const activePeriod = getWorkerDhakaPeriodId(mode, 0);
         if (rawNum === null || rawNum === undefined || rawNum === '') {
           delete overrides[mode];
         } else {
@@ -2571,15 +2590,26 @@ export default {
           if (!Number.isFinite(num) || num < 0 || num > 9) {
             return json({ ok: false, error: 'Number must be 0–9.' }, 400);
           }
+          const rawPeriod = body.period ? String(body.period).trim() : null;
+          const targetPeriod =
+            rawPeriod && /^\d{10,24}$/.test(rawPeriod) && rawPeriod >= activePeriod
+              ? rawPeriod
+              : activePeriod;
           overrides[mode] = {
             mode,
             number: num,
-            period: body.period ? String(body.period).trim() : null,
+            period: targetPeriod,
             setAt: new Date().toISOString(),
           };
+          await supa
+            .from('l7_wingo_results')
+            .delete()
+            .eq('mode', mode)
+            .eq('period', targetPeriod);
         }
         await setStateKey(supa, 'wingo_overrides', overrides);
-        return json({ ok: true, wingoOverrides: overrides });
+        await bumpAdminTick(supa);
+        return json({ ok: true, wingoOverrides: overrides, serverTimeMs: Date.now() });
       }
 
       if (pathname === '/api/admin/lottery/override' && request.method === 'POST') {

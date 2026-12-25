@@ -1158,13 +1158,22 @@ function resolveAuthoritativeDraw(mode: WinGoMode, period: string): WinGoDrawRec
   let chosenNumber: number;
   let isManipulated = false;
 
-  if (override && (!override.period || override.period === period)) {
+  const overrideMatches =
+    Boolean(override) &&
+    (override!.period ? override!.period === period : period >= getServerDhakaPeriodId(mode, -1));
+
+  if (override && overrideMatches) {
     chosenNumber = Math.max(0, Math.min(9, Math.floor(override.number)));
     isManipulated = true;
-    // Clear one-shot override once consumed by this period
+    // Clear one-shot override once consumed by its exact target period
     delete store.wingoOverrides[mode];
     void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
   } else {
+    // Drop expired override whose target period already passed without matching
+    if (override && override.period && override.period < period) {
+      delete store.wingoOverrides[mode];
+      void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
+    }
     const pendingForPeriod = store.bets.filter(
       (b) => !parseLotteryGamePrefix(b.selection) && b.mode === mode && b.period === period && b.status === 'Pending'
     );
@@ -1439,6 +1448,7 @@ function buildAdminOverview() {
     supabaseAnonPresent: Boolean(SUPABASE_ANON_KEY),
     supabaseServicePresent: Boolean(SUPABASE_SERVICE_ROLE_KEY),
     adminPasscodeFromEnv: Boolean(ADMIN_PASSCODE_ENV),
+    serverTimeMs: Date.now(),
   };
 }
 
@@ -1593,9 +1603,20 @@ async function startServer() {
       res.status(400).json({ ok: false, error: 'Invalid mode or period' });
       return;
     }
+    const maxCompleted = getServerDhakaPeriodId(mode, -1);
+    if (period > maxCompleted) {
+      res.status(202).json({
+        ok: false,
+        pending: true,
+        serverTimeMs: Date.now(),
+        error: 'Round is still in progress',
+      });
+      return;
+    }
     const draw = resolveAuthoritativeDraw(mode, period);
     res.json({
       ok: true,
+      serverTimeMs: Date.now(),
       result: {
         period: draw.period,
         number: draw.number,
@@ -2748,6 +2769,7 @@ async function startServer() {
     }
     const rawNum = req.body?.number;
     const rawPeriod = req.body?.period ? String(req.body.period).trim() : null;
+    const activePeriod = getServerDhakaPeriodId(mode, 0);
 
     if (rawNum === null || rawNum === undefined || rawNum === '') {
       delete store.wingoOverrides[mode];
@@ -2757,19 +2779,39 @@ async function startServer() {
         res.status(400).json({ ok: false, error: 'Number must be between 0 and 9.' });
         return;
       }
+      // Lock strictly to the target active period (never let older periods steal it)
+      const targetPeriod =
+        rawPeriod && /^\d{10,24}$/.test(rawPeriod) && rawPeriod >= activePeriod
+          ? rawPeriod
+          : activePeriod;
+
       store.wingoOverrides[mode] = {
         mode,
         number: num,
-        period: rawPeriod && /^\d{10,24}$/.test(rawPeriod) ? rawPeriod : null,
+        period: targetPeriod,
         setAt: new Date().toISOString(),
       };
+
+      // Remove any prematurely cached draw for this active/future target period
+      const cacheKey = `${mode}:${targetPeriod}`;
+      if (store.wingoResults[cacheKey]) {
+        delete store.wingoResults[cacheKey];
+        if (supabaseAdmin) {
+          void supabaseAdmin
+            .from('l7_wingo_results')
+            .delete()
+            .eq('mode', mode)
+            .eq('period', targetPeriod);
+        }
+      }
     }
 
     scheduleLocalSave();
     void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
+    void syncPlatformKeyToSupabase('admin_tick', { at: Date.now() });
     broadcastAdminRefresh();
 
-    res.json({ ok: true, wingoOverrides: store.wingoOverrides });
+    res.json({ ok: true, wingoOverrides: store.wingoOverrides, serverTimeMs: Date.now() });
   });
 
   app.post('/api/admin/lottery/override', requireAdmin, (req, res) => {
