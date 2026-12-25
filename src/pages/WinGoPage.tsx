@@ -74,16 +74,14 @@ function getWinGoSlipTheme(selection: string | null): SlipTheme {
 }
 
 function getBallClass(num: number): string {
-  if ([0, 3, 6, 8].includes(num)) return 'l7-gold-ball-green';
-  if ([1, 5, 9].includes(num)) return 'l7-gold-ball-violet';
+  if (num === 0) return 'l7-gold-ball-0';
+  if (num === 5) return 'l7-gold-ball-5';
+  if ([1, 3, 7, 9].includes(num)) return 'l7-gold-ball-green';
   return 'l7-gold-ball-red';
 }
 
 function getRecentBallClass(num: number): string {
-  if (num === 0) return 'l7-gold-ball-blue';
-  if ([4, 9, 3, 6].includes(num)) return 'l7-gold-ball-green';
-  if ([1, 5].includes(num)) return 'l7-gold-ball-violet';
-  return 'l7-gold-ball-red';
+  return getBallClass(num);
 }
 
 export const WinGoPage: React.FC = () => {

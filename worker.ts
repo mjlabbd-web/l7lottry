@@ -500,6 +500,8 @@ function json(data: unknown, status = 200, extraHeaders?: Record<string, string>
     status,
     headers: {
       'Content-Type': 'application/json',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+      Pragma: 'no-cache',
       'X-Content-Type-Options': 'nosniff',
       'Referrer-Policy': 'strict-origin-when-cross-origin',
       'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
@@ -826,9 +828,13 @@ async function getRecentResults(supa: SupabaseClient | null) {
       const sorted = [...data].sort((a, b) =>
         String(b.period).localeCompare(String(a.period))
       );
+      const seenKeys = new Set<string>();
       for (const r of sorted) {
         const mode = String(r.mode) as WinGoMode;
         const period = String(r.period);
+        const dedupeKey = `${mode}:${period}`;
+        if (seenKeys.has(dedupeKey)) continue;
+        seenKeys.add(dedupeKey);
         if (out[mode] && out[mode].length < 50 && period <= maxCompleted[mode]) {
           out[mode].push({
             period,
@@ -1101,12 +1107,14 @@ export default {
     };
 
     const resolveWinGoDrawW = async (db: SupabaseClient, mode: WinGoMode, period: string) => {
-      const { data: existing } = await db
+      const { data: existingRows } = await db
         .from('l7_wingo_results')
         .select('*')
         .eq('mode', mode)
         .eq('period', period)
-        .maybeSingle();
+        .order('created_at', { ascending: true })
+        .limit(1);
+      const existing = existingRows?.[0] || null;
 
       if (existing) {
         await settlePendingWinGoBetsW(
@@ -1142,6 +1150,8 @@ export default {
       const ov = overrides[mode];
       let num = safeRandomInt(10);
       let isManipulated = false;
+      let consumedOverridePeriod: string | null = null;
+      let expiredOverridePeriod: string | null = null;
 
       const ovMatches =
         Boolean(ov) &&
@@ -1150,11 +1160,9 @@ export default {
       if (ov && ovMatches) {
         num = Math.max(0, Math.min(9, Math.floor(ov.number)));
         isManipulated = true;
-        delete overrides[mode];
-        await setStateKey(db, 'wingo_overrides', overrides);
+        consumedOverridePeriod = ov.period || period;
       } else if (ov && ov.period && ov.period < period) {
-        delete overrides[mode];
-        await setStateKey(db, 'wingo_overrides', overrides);
+        expiredOverridePeriod = ov.period;
       }
 
       if (!isManipulated && wingoPending.length > 0) {
@@ -1186,7 +1194,9 @@ export default {
       const size = getSizeForNumber(num);
       const colors = getColorsForNumber(num);
 
-      await db.from('l7_wingo_results').upsert(
+      // Persist the authoritative draw BEFORE clearing wingo_overrides so concurrent
+      // requests can never observe an empty override AND an empty result row.
+      const upsertRes = await db.from('l7_wingo_results').upsert(
         {
           mode,
           period,
@@ -1198,13 +1208,45 @@ export default {
         { onConflict: 'mode,period', ignoreDuplicates: true }
       );
 
-      // Re-read authoritative row so concurrent callers never diverge or overwrite an admin override
-      const { data: persisted } = await db
+      // Fallback if table was manually created without the composite PK (mode, period)
+      if (upsertRes.error) {
+        await db.from('l7_wingo_results').insert({
+          mode,
+          period,
+          number: num,
+          size,
+          colors,
+          is_manipulated: isManipulated,
+        });
+      }
+
+      // Re-read the earliest authoritative row so all users receive the exact same result
+      const { data: persistedRows } = await db
         .from('l7_wingo_results')
         .select('*')
         .eq('mode', mode)
         .eq('period', period)
-        .maybeSingle();
+        .order('created_at', { ascending: true })
+        .limit(1);
+      const persisted = persistedRows?.[0] || null;
+
+      // Clear only the exact override that was consumed or expired (never wipe a newer override)
+      if (consumedOverridePeriod || expiredOverridePeriod) {
+        const latestOverrides = await getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(
+          db,
+          'wingo_overrides',
+          {}
+        );
+        const curOv = latestOverrides[mode];
+        if (
+          curOv &&
+          ((consumedOverridePeriod && (!curOv.period || curOv.period === consumedOverridePeriod)) ||
+            (expiredOverridePeriod && curOv.period === expiredOverridePeriod))
+        ) {
+          delete latestOverrides[mode];
+          await setStateKey(db, 'wingo_overrides', latestOverrides);
+        }
+      }
 
       const finalNum = persisted ? Number(persisted.number) : num;
       const finalSize = persisted ? (persisted.size as 'Big' | 'Small') : size;
@@ -1307,20 +1349,7 @@ export default {
         await setStateKey(db, 'lottery_overrides', overridesMap);
       }
 
-      let forcedTrx: number | null = null;
-      if (!forcedOverride && game === 'trx' && (mode === '1m' || mode === '3m' || mode === '5m')) {
-        const overrides = await getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(
-          db,
-          'wingo_overrides',
-          {}
-        );
-        const ov = overrides[mode];
-        if (ov && (!ov.period || ov.period === period)) {
-          forcedTrx = Math.max(0, Math.min(9, Math.floor(ov.number)));
-          delete overrides[mode];
-          await setStateKey(db, 'wingo_overrides', overrides);
-        }
-      }
+      const forcedTrx: number | null = null;
 
       const draw = generateHardLotteryDraw(
         game,
@@ -2621,11 +2650,14 @@ export default {
             period: targetPeriod,
             setAt: new Date().toISOString(),
           };
+          await setStateKey(supa, 'wingo_overrides', overrides);
           await supa
             .from('l7_wingo_results')
             .delete()
             .eq('mode', mode)
             .eq('period', targetPeriod);
+          await bumpAdminTick(supa);
+          return json({ ok: true, wingoOverrides: overrides, serverTimeMs: Date.now() });
         }
         await setStateKey(supa, 'wingo_overrides', overrides);
         await bumpAdminTick(supa);

@@ -1613,6 +1613,8 @@ async function startServer() {
       });
       return;
     }
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
     const draw = resolveAuthoritativeDraw(mode, period);
     res.json({
       ok: true,
@@ -1701,15 +1703,7 @@ async function startServer() {
       void syncPlatformKeyToSupabase('lottery_overrides', store.lotteryOverrides);
       broadcastAdminRefresh();
     }
-    let forcedTrx: number | null = null;
-    if (!forcedOverride && game === 'trx' && (mode === '1m' || mode === '3m' || mode === '5m')) {
-      const ov = store.wingoOverrides[mode];
-      if (ov && (!ov.period || ov.period === period)) {
-        forcedTrx = Math.max(0, Math.min(9, Math.floor(ov.number)));
-        delete store.wingoOverrides[mode];
-        void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
-      }
-    }
+    const forcedTrx: number | null = null;
     const draw = generateHardLotteryDraw(
       game,
       mode,
@@ -2773,6 +2767,7 @@ async function startServer() {
 
     if (rawNum === null || rawNum === undefined || rawNum === '') {
       delete store.wingoOverrides[mode];
+      void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
     } else {
       const num = Math.floor(Number(rawNum));
       if (!Number.isFinite(num) || num < 0 || num > 9) {
@@ -2792,7 +2787,8 @@ async function startServer() {
         setAt: new Date().toISOString(),
       };
 
-      // Remove any prematurely cached draw for this active/future target period
+      // Remove any prematurely cached draw for this active/future target period after locking override
+      void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
       const cacheKey = `${mode}:${targetPeriod}`;
       if (store.wingoResults[cacheKey]) {
         delete store.wingoResults[cacheKey];
@@ -2807,7 +2803,6 @@ async function startServer() {
     }
 
     scheduleLocalSave();
-    void syncPlatformKeyToSupabase('wingo_overrides', store.wingoOverrides);
     void syncPlatformKeyToSupabase('admin_tick', { at: Date.now() });
     broadcastAdminRefresh();
 

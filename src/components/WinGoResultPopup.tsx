@@ -55,9 +55,23 @@ export const WinGoResultPopup: React.FC<WinGoResultPopupProps> = ({
 
   const primaryColor = result.colors[0] || 'green';
   const colorLabel =
-    primaryColor === 'green' ? 'Green' : primaryColor === 'violet' ? 'Violet' : 'Red';
+    result.number === 0
+      ? 'Red Violet'
+      : result.number === 5
+      ? 'Green Violet'
+      : primaryColor === 'green'
+      ? 'Green'
+      : primaryColor === 'violet'
+      ? 'Violet'
+      : 'Red';
 
   const getBadgeStyle = () => {
+    if (result.number === 0) {
+      return 'bg-gradient-to-br from-[#F64444] to-[#9B51E0] text-white border border-white/25';
+    }
+    if (result.number === 5) {
+      return 'bg-gradient-to-br from-[#16B964] to-[#9B51E0] text-white border border-white/25';
+    }
     if (primaryColor === 'green') {
       return 'bg-[#1DB954] text-white border border-white/25';
     }
