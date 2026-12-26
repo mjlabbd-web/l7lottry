@@ -1,4 +1,4 @@
-const CACHE_NAME = 'a9pay-shell-v1';
+const CACHE_NAME = 'a9pay-shell-v2';
 const PRECACHE_URLS = [
   '/',
   '/manifest.webmanifest',
@@ -8,12 +8,12 @@ const PRECACHE_URLS = [
 ];
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches
       .open(CACHE_NAME)
       .then((cache) => cache.addAll(PRECACHE_URLS))
-      .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting())
+      .catch(() => {})
   );
 });
 

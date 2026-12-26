@@ -91,11 +91,21 @@ export const AppShell: React.FC<AppShellProps> = ({
 }) => {
   const navigate = useNavigate();
   const { user, balance, showToast } = usePlatform();
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const {
+    isInstallable,
+    isInstalled,
+    isIOS,
+    isAndroid,
+    isInAppBrowser,
+    install,
+    waitForPrompt,
+    openInChromeAndroid,
+  } = usePWAInstall();
   const [notifOpen, setNotifOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
   const [dlPhase, setDlPhase] = useState<'downloading' | 'ready' | 'installed'>('downloading');
   const [dlProgress, setDlProgress] = useState(0);
+  const [promptReadyNow, setPromptReadyNow] = useState(false);
   const dlTimerRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
@@ -104,13 +114,33 @@ export const AppShell: React.FC<AppShellProps> = ({
     };
   }, []);
 
+  React.useEffect(() => {
+    if (isInstallable) setPromptReadyNow(true);
+  }, [isInstallable]);
+
   const triggerNativeInstall = async () => {
-    if (!isInstallable) return;
     const outcome = await install();
     if (outcome === 'accepted') {
+      setDownloadOpen(true);
       setDlPhase('installed');
+      setDlProgress(100);
       showToast('App installed! Open a9pay from your home screen.', 'success');
-      window.setTimeout(() => setDownloadOpen(false), 1200);
+      window.setTimeout(() => setDownloadOpen(false), 1600);
+      return true;
+    }
+    if (outcome === 'dismissed') {
+      setDownloadOpen(false);
+      return true;
+    }
+    return false;
+  };
+
+  const handleCopyInstallLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      showToast('Link copied! Open it in Chrome to install.', 'success');
+    } catch {
+      showToast('Open this website in Chrome to install.', 'info');
     }
   };
 
@@ -119,11 +149,19 @@ export const AppShell: React.FC<AppShellProps> = ({
       window.clearInterval(dlTimerRef.current);
       dlTimerRef.current = null;
     }
+
+    // Best path: preserve user gesture and launch the real OS Install prompt IMMEDIATELY
+    if (isInstallable) {
+      void triggerNativeInstall();
+      return;
+    }
+
     setDownloadOpen(true);
     setDlPhase('downloading');
-    setDlProgress(12);
+    setDlProgress(20);
+    setPromptReadyNow(false);
 
-    // Pre-warm manifest, service worker & icons silently while progress animates
+    // Ensure SW & manifest are active so browsers fire beforeinstallprompt ASAP
     try {
       if ('serviceWorker' in navigator) {
         void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
@@ -138,18 +176,21 @@ export const AppShell: React.FC<AppShellProps> = ({
       // ignore prefetch errors
     }
 
-    let pct = 12;
+    let pct = 20;
     dlTimerRef.current = window.setInterval(() => {
-      pct = Math.min(100, pct + (pct < 70 ? 22 : 18));
+      pct = Math.min(95, pct + (pct < 70 ? 20 : 8));
       setDlProgress(pct);
-      if (pct >= 100) {
-        if (dlTimerRef.current) {
-          window.clearInterval(dlTimerRef.current);
-          dlTimerRef.current = null;
-        }
-        setDlPhase('ready');
+    }, 180);
+
+    void waitForPrompt(2800).then((promptEv) => {
+      if (dlTimerRef.current) {
+        window.clearInterval(dlTimerRef.current);
+        dlTimerRef.current = null;
       }
-    }, 150);
+      setDlProgress(100);
+      setPromptReadyNow(Boolean(promptEv));
+      setDlPhase('ready');
+    });
   };
 
   const navItems = [
@@ -549,14 +590,22 @@ export const AppShell: React.FC<AppShellProps> = ({
             <div className="space-y-3">
               <div className="space-y-1">
                 <div className="text-sm font-extrabold text-[#061852]">
-                  Download Complete — Ready to Install
+                  {isInstallable || promptReadyNow
+                    ? 'Ready to Install'
+                    : isIOS
+                      ? 'Add to iPhone Home Screen'
+                      : isInAppBrowser && isAndroid
+                        ? 'Open in Chrome to Install'
+                        : 'Install a9pay App'}
                 </div>
                 <p className="text-xs text-slate-600">
-                  Tap <strong>Install App</strong> below to add a9pay to your phone with zero warnings.
+                  {isInstallable || promptReadyNow
+                    ? 'Tap Install App below to open the official install dialog.'
+                    : 'Install directly onto your home screen with zero warnings.'}
                 </p>
               </div>
 
-              {isInstallable ? (
+              {isInstallable || promptReadyNow ? (
                 <button
                   type="button"
                   onClick={() => void triggerNativeInstall()}
@@ -569,36 +618,58 @@ export const AppShell: React.FC<AppShellProps> = ({
                 <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3 text-left text-xs text-[#0B1F5C] space-y-1.5">
                   <div className="flex items-center gap-2 font-bold">
                     <Share className="w-4 h-4 text-[#E60012] shrink-0" />
-                    <span>Tap to Install on iPhone / iPad:</span>
+                    <span>Install on iPhone / iPad (Safari):</span>
                   </div>
                   <p className="text-slate-600">
                     1. Tap the <strong>Share</strong> icon in Safari.<br />
                     2. Tap <strong>Add to Home Screen</strong> → <strong>Add</strong>.
                   </p>
                 </div>
+              ) : isInAppBrowser && isAndroid ? (
+                <div className="space-y-2.5">
+                  <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3 text-left text-xs text-[#0B1F5C] space-y-1.5">
+                    <p className="text-slate-600">
+                      This in-app browser blocks direct installs. Tap below to open in Chrome and install immediately.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openInChromeAndroid}
+                    className="w-full py-3 rounded-full l7-cta-gradient text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-md active:scale-95 transition cursor-pointer"
+                  >
+                    <Download className="w-4 h-4 text-[#FFD13B]" />
+                    <span>Open in Chrome &amp; Install</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyInstallLink()}
+                    className="w-full py-2 rounded-full bg-slate-100 text-[#061852] text-xs font-bold hover:bg-slate-200 cursor-pointer"
+                  >
+                    Copy Website Link
+                  </button>
+                </div>
               ) : (
                 <div className="space-y-2.5">
                   <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3 text-left text-xs text-[#0B1F5C] space-y-1.5">
                     <div className="flex items-center gap-2 font-bold">
                       <Download className="w-4 h-4 text-[#E60012] shrink-0" />
-                      <span>Tap Install Permission in Browser:</span>
+                      <span>Direct Install in Browser:</span>
                     </div>
                     <p className="text-slate-600">
                       1. Tap browser menu (<strong>⋮</strong>) at the top right.<br />
                       2. Tap <strong>Install app</strong> or <strong>Add to Home screen</strong> → <strong>Install</strong>.
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDownloadOpen(false);
-                      showToast('Tap browser menu (⋮) → Install app to finish!', 'success');
-                    }}
-                    className="w-full py-2.5 rounded-full l7-cta-gradient text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-md active:scale-95 transition cursor-pointer"
-                  >
-                    <Download className="w-4 h-4 text-[#FFD13B]" />
-                    <span>Install App</span>
-                  </button>
+                  {isAndroid && (
+                    <button
+                      type="button"
+                      onClick={openInChromeAndroid}
+                      className="w-full py-2.5 rounded-full l7-cta-gradient text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-md active:scale-95 transition cursor-pointer"
+                    >
+                      <Download className="w-4 h-4 text-[#FFD13B]" />
+                      <span>Open in Chrome</span>
+                    </button>
+                  )}
                 </div>
               )}
             </div>

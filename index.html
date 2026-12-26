@@ -20,6 +20,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:ital,wght@0,500..800;1,600..800&display=swap" rel="stylesheet" />
+    <script>
+      window.__l7DeferredPrompt = null;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__l7DeferredPrompt = e;
+        window.dispatchEvent(new Event('l7:pwa-prompt-ready'));
+      });
+      window.addEventListener('appinstalled', function () {
+        window.__l7DeferredPrompt = null;
+        window.dispatchEvent(new Event('l7:pwa-installed'));
+      });
+    </script>
   </head>
   <body class="bg-[#F5F6FA] text-slate-900 antialiased selection:bg-[#FA4E49]/20 selection:text-[#FA4E49]">
     <div id="root"></div>
