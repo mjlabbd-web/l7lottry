@@ -464,31 +464,38 @@ export const AdminPage: React.FC = () => {
     return () => window.clearInterval(id);
   }, []);
 
-  // Real-time SSE + Supabase Realtime + live polling (instant updates on both Node & Cloudflare Workers)
+  // Real-time SSE + Supabase Realtime + live polling (debounced to prevent Supabase log/egress spikes)
   useEffect(() => {
     if (!authenticated) return;
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource('/api/stream');
-      es.addEventListener('admin_refresh', () => {
+    let debounceTimer: number | null = null;
+    const scheduleOverview = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(() => {
+        debounceTimer = null;
         void fetchOverview();
-      });
-      es.addEventListener('user_updated', () => {
-        void fetchOverview();
-      });
-    } catch {
-      // ignore SSE setup errors on serverless hosts
-    }
-
+      }, 1500);
+    };
     let active = true;
+    let es: EventSource | null = null;
     let supaCleanup: (() => void) | null = null;
     (async () => {
       try {
         const cfg = await apiRequest<{
           supabaseUrl: string;
           supabaseAnonKey: string;
+          sseEnabled?: boolean;
         }>('/api/config/public', { authScope: 'none' });
         if (!active) return;
+        if (cfg.sseEnabled) {
+          try {
+            es = new EventSource('/api/stream');
+            es.addEventListener('admin_refresh', scheduleOverview);
+            es.addEventListener('user_updated', scheduleOverview);
+          } catch {
+            // ignore SSE setup errors
+          }
+        }
         if (cfg.supabaseUrl && cfg.supabaseAnonKey) {
           const supa = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
           const ch = supa
@@ -496,30 +503,17 @@ export const AdminPage: React.FC = () => {
             .on(
               'postgres_changes',
               { event: '*', schema: 'public', table: 'l7_platform_state' },
-              () => {
-                void fetchOverview();
-              }
-            )
-            .on(
-              'postgres_changes',
-              { event: '*', schema: 'public', table: 'l7_wingo_results' },
-              () => {
-                void fetchOverview();
-              }
+              scheduleOverview
             )
             .on(
               'postgres_changes',
               { event: '*', schema: 'public', table: 'l7_bets' },
-              () => {
-                void fetchOverview();
-              }
+              scheduleOverview
             )
             .on(
               'postgres_changes',
               { event: '*', schema: 'public', table: 'l7_transactions' },
-              () => {
-                void fetchOverview();
-              }
+              scheduleOverview
             )
             .subscribe();
           if (!active) {
@@ -539,9 +533,10 @@ export const AdminPage: React.FC = () => {
       if (document.visibilityState === 'visible') {
         void fetchOverview();
       }
-    }, 3000);
+    }, 30_000);
     return () => {
       active = false;
+      if (debounceTimer !== null) window.clearTimeout(debounceTimer);
       if (es) es.close();
       if (supaCleanup) supaCleanup();
       window.clearInterval(poll);

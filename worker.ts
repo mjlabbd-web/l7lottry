@@ -771,12 +771,46 @@ async function getStateKey<T>(supa: SupabaseClient | null, key: string, fallback
   return fallback;
 }
 
+async function getStateKeysBatch(
+  supa: SupabaseClient | null,
+  keys: string[]
+): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  if (!supa || keys.length === 0) return out;
+  try {
+    const { data } = await supa
+      .from('l7_platform_state')
+      .select('key, value')
+      .in('key', keys);
+    if (data) {
+      for (const row of data) {
+        if (row && row.key && row.value !== null && row.value !== undefined) {
+          out[String(row.key)] = row.value;
+        }
+      }
+    }
+  } catch {
+    // fallback safely
+  }
+  return out;
+}
+
+let publicPayloadCache: { at: number; data: Record<string, unknown> } | null = null;
+let liveWinsCache: { at: number; data: { ok: true; wins: unknown[]; topPlayers: unknown[] } } | null = null;
+
+function invalidatePublicCacheW(): void {
+  publicPayloadCache = null;
+}
+
 async function setStateKey(supa: SupabaseClient, key: string, value: unknown): Promise<void> {
   await supa.from('l7_platform_state').upsert({
     key,
     value,
     updated_at: new Date().toISOString(),
   });
+  if (key === 'site_settings' || key === 'crash_control') {
+    invalidatePublicCacheW();
+  }
 }
 
 const WORKER_DHAKA_OFFSET_MS = 6 * 3600 * 1000;
@@ -799,7 +833,7 @@ function isExpiredWingoBetW(row: {
 async function pruneExpiredWingoBetsW(supa: SupabaseClient | null, force = false): Promise<void> {
   if (!supa) return;
   const nowMs = Date.now();
-  if (!force && nowMs - lastWingoBetPruneAt < 15 * 60 * 1000) return;
+  if (!force && nowMs - lastWingoBetPruneAt < 30 * 60 * 1000) return;
   lastWingoBetPruneAt = nowMs;
   try {
     const cutoffIso = new Date(nowMs - WINGO_BET_RETENTION_MS).toISOString();
@@ -858,7 +892,7 @@ async function getRecentResults(supa: SupabaseClient | null) {
       .from('l7_wingo_results')
       .select('mode, period, number, size, colors, created_at')
       .order('created_at', { ascending: false })
-      .limit(200);
+      .limit(120);
     if (data) {
       const sorted = [...data].sort((a, b) =>
         String(b.period).localeCompare(String(a.period))
@@ -906,17 +940,24 @@ function resolvePublicDepositNumbersW(
 }
 
 async function buildPublicPayload(supa: SupabaseClient | null) {
-  const siteRaw = await getStateKey<Partial<SiteSettings>>(supa, 'site_settings', {});
-  const crash = await getStateKey<CrashAdminControl>(supa, 'crash_control', {
+  const nowMs = Date.now();
+  if (publicPayloadCache && nowMs - publicPayloadCache.at < 5_000) {
+    return { ...publicPayloadCache.data, serverTimeMs: nowMs };
+  }
+  const [stateMap, recentResults] = await Promise.all([
+    getStateKeysBatch(supa, ['site_settings', 'crash_control']),
+    getRecentResults(supa),
+  ]);
+  const siteRaw = (stateMap.site_settings as Partial<SiteSettings>) || {};
+  const crash = (stateMap.crash_control as CrashAdminControl) || {
     nextCrashPoint: null,
     hardMode: true,
     updatedAt: new Date().toISOString(),
-  });
-  const recentResults = await getRecentResults(supa);
+  };
   const mergedSite = { ...createDefaultSite(), ...siteRaw };
   mergedSite.banners = resolvePublicBannersW(siteRaw.banners);
   mergedSite.depositNumbers = resolvePublicDepositNumbersW(siteRaw.depositNumbers);
-  return {
+  const payload = {
     site: mergedSite,
     wingoOverridesActive: {
       '30s': false,
@@ -927,8 +968,12 @@ async function buildPublicPayload(supa: SupabaseClient | null) {
     crashControl: { hardMode: crash.hardMode !== false },
     supabaseEnabled: Boolean(supa),
     recentResults,
-    serverTimeMs: Date.now(),
+    serverTimeMs: nowMs,
   };
+  if (supa) {
+    publicPayloadCache = { at: nowMs, data: payload };
+  }
+  return payload;
 }
 
 async function getAuthUser(req: Request, env: WorkerEnv, supa: SupabaseClient | null) {
@@ -985,6 +1030,7 @@ export default {
         supabaseUrl: supabaseUrl && supabaseAnonKey ? supabaseUrl : '',
         supabaseAnonKey: supabaseUrl && supabaseAnonKey ? supabaseAnonKey : '',
         realtimeMode: supa ? 'supabase' : 'workers-no-db',
+        sseEnabled: false,
       });
     }
 
@@ -997,6 +1043,10 @@ export default {
     if (pathname === '/api/live-wins' && request.method === 'GET') {
       if (!supa) {
         return json({ ok: true, wins: [], topPlayers: [] });
+      }
+      const nowMs = Date.now();
+      if (liveWinsCache && nowMs - liveWinsCache.at < 30_000) {
+        return json(liveWinsCache.data);
       }
       const maskMember = (uid: string) => {
         const clean = String(uid || '000').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
@@ -1041,18 +1091,17 @@ export default {
         .sort((a, b) => b.amount - a.amount)
         .slice(0, 7);
 
-      return json({ ok: true, wins, topPlayers });
+      const resp = { ok: true as const, wins, topPlayers };
+      liveWinsCache = { at: nowMs, data: resp };
+      return json(resp);
     }
 
-    // ---- Lightweight SSE Endpoint (instant sync handled via Supabase Realtime on Workers) ----
+    // ---- Stop EventSource reconnect loops on stateless Workers (instant sync uses Supabase Realtime) ----
     if (pathname === '/api/stream' && request.method === 'GET') {
-      const payload = await buildPublicPayload(supa);
-      const body = `event: site\ndata: ${JSON.stringify(payload)}\n\n`;
-      return new Response(body, {
-        status: 200,
+      return new Response(null, {
+        status: 204,
         headers: {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache, no-transform',
+          'Cache-Control': 'no-store, no-cache, must-revalidate',
         },
       });
     }
@@ -1254,6 +1303,7 @@ export default {
           is_manipulated: isManipulated,
         });
       }
+      invalidatePublicCacheW();
 
       // Re-read the earliest authoritative row so all users receive the exact same result
       const { data: persistedRows } = await db
@@ -1524,19 +1574,34 @@ export default {
       if (!auth || !supa) {
         return json({ ok: true, user: null, transactions: [], bets: [] });
       }
-      const didSettle = await settleOverdueBetsW(supa, auth.user.id);
       await pruneExpiredWingoBetsW(supa);
-      const latestUser = didSettle
-        ? ((await supa.from('l7_users').select('*').eq('id', auth.user.id).maybeSingle()).data as UserRow | null) || auth.user
-        : auth.user;
-      const [txRes, betRes, turnoverMap, bankCardsMap, vipClaimsMap, fdbMap] = await Promise.all([
+      let [txRes, betRes, stateMap] = await Promise.all([
         supa.from('l7_transactions').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
         supa.from('l7_bets').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
-        getTurnoverMap(supa),
-        getBankCardsMapW(supa),
-        getVipClaimsMapW(supa),
-        getFirstDepositBonusesMapW(supa),
+        getStateKeysBatch(supa, ['user_turnover', 'bank_cards', 'vip_claims', 'first_deposit_bonuses']),
       ]);
+      const nowMs = Date.now();
+      const hasOverduePending = (betRes.data || []).some(
+        (b) => String(b.status) === 'Pending' && isBetRoundEndedW(String(b.mode || '30s'), b.created_at, nowMs)
+      );
+      let latestUser: UserRow = auth.user;
+      if (hasOverduePending) {
+        const didSettle = await settleOverdueBetsW(supa, auth.user.id);
+        if (didSettle) {
+          const [uRes, freshTxRes, freshBetRes] = await Promise.all([
+            supa.from('l7_users').select('*').eq('id', auth.user.id).maybeSingle(),
+            supa.from('l7_transactions').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
+            supa.from('l7_bets').select('*').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(100),
+          ]);
+          latestUser = (uRes.data as UserRow | null) || auth.user;
+          txRes = freshTxRes;
+          betRes = freshBetRes;
+        }
+      }
+      const turnoverMap = (stateMap.user_turnover as Record<string, UserTurnoverEntry>) || {};
+      const bankCardsMap = (stateMap.bank_cards as Record<string, BankCardEntry[]>) || {};
+      const vipClaimsMap = (stateMap.vip_claims as Record<string, VipClaimsMap>) || {};
+      const fdbMap = (stateMap.first_deposit_bonuses as Record<string, FirstDepositBonusRecord>) || {};
       return json({
         ok: true,
         user: toSafeUser(
@@ -2567,24 +2632,46 @@ export default {
       const body = request.method === 'POST' ? await readJson(request) : {};
 
       if (pathname === '/api/admin/overview' && request.method === 'GET') {
-        await settleOverdueBetsW(supa);
         await pruneExpiredWingoBetsW(supa);
-        const [usersRes, txRes, betRes, siteRaw, wingoOverrides, lotteryOverrides, ipRegistry, crashControl, giftRaw, turnoverMap] = await Promise.all([
+        let [usersRes, txRes, betRes, stateMap] = await Promise.all([
           supa.from('l7_users').select('*').order('created_at', { ascending: false }),
           supa.from('l7_transactions').select('*').order('created_at', { ascending: false }).limit(500),
           supa.from('l7_bets').select('*').order('created_at', { ascending: false }).limit(500),
-          getStateKey<Partial<SiteSettings>>(supa, 'site_settings', {}),
-          getStateKey<Partial<Record<WinGoMode, WinGoOverrideEntry>>>(supa, 'wingo_overrides', {}),
-          getStateKey<LotteryOverridesMap>(supa, 'lottery_overrides', {}),
-          getStateKey<Record<string, IpRegistryEntry>>(supa, 'ip_registry', {}),
-          getStateKey<CrashAdminControl>(supa, 'crash_control', {
-            nextCrashPoint: null,
-            hardMode: true,
-            updatedAt: new Date().toISOString(),
-          }),
-          getStateKey<{ codes?: GiftCodeRecord[] }>(supa, 'gift_codes', { codes: [] }),
-          getTurnoverMap(supa),
+          getStateKeysBatch(supa, [
+            'site_settings',
+            'wingo_overrides',
+            'lottery_overrides',
+            'ip_registry',
+            'crash_control',
+            'gift_codes',
+            'user_turnover',
+          ]),
         ]);
+        const nowMs = Date.now();
+        const hasOverduePending = (betRes.data || []).some(
+          (b) => String(b.status) === 'Pending' && isBetRoundEndedW(String(b.mode || '30s'), b.created_at, nowMs)
+        );
+        if (hasOverduePending) {
+          const didSettle = await settleOverdueBetsW(supa);
+          if (didSettle) {
+            [usersRes, txRes, betRes] = await Promise.all([
+              supa.from('l7_users').select('*').order('created_at', { ascending: false }),
+              supa.from('l7_transactions').select('*').order('created_at', { ascending: false }).limit(500),
+              supa.from('l7_bets').select('*').order('created_at', { ascending: false }).limit(500),
+            ]);
+          }
+        }
+        const siteRaw = (stateMap.site_settings as Partial<SiteSettings>) || {};
+        const wingoOverrides = (stateMap.wingo_overrides as Partial<Record<WinGoMode, WinGoOverrideEntry>>) || {};
+        const lotteryOverrides = (stateMap.lottery_overrides as LotteryOverridesMap) || {};
+        const ipRegistry = (stateMap.ip_registry as Record<string, IpRegistryEntry>) || {};
+        const crashControl = (stateMap.crash_control as CrashAdminControl) || {
+          nextCrashPoint: null,
+          hardMode: true,
+          updatedAt: new Date().toISOString(),
+        };
+        const giftRaw = (stateMap.gift_codes as { codes?: GiftCodeRecord[] }) || { codes: [] };
+        const turnoverMap = (stateMap.user_turnover as Record<string, UserTurnoverEntry>) || {};
 
         const users = (usersRes.data || []) as UserRow[];
         const userMap = new Map(users.map((u) => [u.id, u]));

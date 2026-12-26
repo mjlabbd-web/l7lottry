@@ -564,61 +564,69 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const activeUserId = user?.id || null;
 
-  // Real-time Server-Sent Events stream (reconnects when user signs in/out so cookies bind immediately)
+  // Real-time Server-Sent Events stream (enabled only on persistent Node server; Workers use Supabase Realtime)
   useEffect(() => {
+    let active = true;
     let es: EventSource | null = null;
-    try {
-      es = new EventSource('/api/stream');
-      es.addEventListener('site', (ev) => {
-        try {
-          applyPublicPayload(JSON.parse((ev as MessageEvent).data));
-        } catch {
-          // ignore
-        }
-      });
-      es.addEventListener('user_updated', (ev) => {
-        try {
-          const data = JSON.parse((ev as MessageEvent).data) as { user?: DemoUser };
-          if (data.user && userRef.current?.id === data.user.id) {
-            applyServerUserSnapshot(data.user);
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new Event('l7:user-sync'));
-            }
-            if (betsRef.current.some((b) => b.status === 'Pending')) {
-              void refreshSessionUser();
-            }
-            if (data.user.isBanned) {
-              showToast('Your account has been banned by admin.', 'error');
-            }
+    (async () => {
+      try {
+        const cfg = await apiRequest<{ sseEnabled?: boolean }>('/api/config/public', {
+          authScope: 'none',
+        });
+        if (!active || !cfg.sseEnabled) return;
+        es = new EventSource('/api/stream');
+        es.addEventListener('site', (ev) => {
+          try {
+            applyPublicPayload(JSON.parse((ev as MessageEvent).data));
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore
-        }
-      });
-      es.addEventListener('wingo_result', (ev) => {
-        try {
-          const data = JSON.parse((ev as MessageEvent).data) as {
-            mode: WinGoMode;
-            result: WinGoResult;
-          };
-          if (data.mode && data.result) {
-            setRecentServerWingoResults((prev) => ({
-              ...prev,
-              [data.mode]: [
-                data.result,
-                ...(prev[data.mode] || []).filter((r) => r.period !== data.result.period),
-              ].slice(0, 50),
-            }));
+        });
+        es.addEventListener('user_updated', (ev) => {
+          try {
+            const data = JSON.parse((ev as MessageEvent).data) as { user?: DemoUser };
+            if (data.user && userRef.current?.id === data.user.id) {
+              applyServerUserSnapshot(data.user);
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new Event('l7:user-sync'));
+              }
+              if (betsRef.current.some((b) => b.status === 'Pending')) {
+                void refreshSessionUser();
+              }
+              if (data.user.isBanned) {
+                showToast('Your account has been banned by admin.', 'error');
+              }
+            }
+          } catch {
+            // ignore
           }
-        } catch {
-          // ignore
-        }
-      });
-    } catch {
-      // ignore SSE setup errors
-    }
+        });
+        es.addEventListener('wingo_result', (ev) => {
+          try {
+            const data = JSON.parse((ev as MessageEvent).data) as {
+              mode: WinGoMode;
+              result: WinGoResult;
+            };
+            if (data.mode && data.result) {
+              setRecentServerWingoResults((prev) => ({
+                ...prev,
+                [data.mode]: [
+                  data.result,
+                  ...(prev[data.mode] || []).filter((r) => r.period !== data.result.period),
+                ].slice(0, 50),
+              }));
+            }
+          } catch {
+            // ignore
+          }
+        });
+      } catch {
+        // ignore SSE setup errors
+      }
+    })();
 
     return () => {
+      active = false;
       if (es) es.close();
     };
   }, [activeUserId, applyPublicPayload, applyServerUserSnapshot, refreshSessionUser, showToast]);
@@ -626,12 +634,14 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   // Optional direct Supabase Realtime + user session polling + 5-min away guard
   useEffect(() => {
     let supaCleanup: (() => void) | null = null;
+    let siteDebounceTimer: number | null = null;
     (async () => {
       try {
         const cfg = await apiRequest<{
           supabaseUrl: string;
           supabaseAnonKey: string;
           realtimeMode: string;
+          sseEnabled?: boolean;
         }>('/api/config/public', { authScope: 'none' });
         if (cfg.supabaseUrl && cfg.supabaseAnonKey) {
           setSupabaseLiveConnected(true);
@@ -641,21 +651,56 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             .on(
               'postgres_changes',
               { event: '*', schema: 'public', table: 'l7_platform_state', filter: 'key=eq.site_settings' },
-              async () => {
-                const fresh = await apiRequest<PublicSitePayload>('/api/site', { authScope: 'none' });
-                if (fresh.ok) applyPublicPayload(fresh);
+              () => {
+                if (siteDebounceTimer !== null) window.clearTimeout(siteDebounceTimer);
+                siteDebounceTimer = window.setTimeout(async () => {
+                  siteDebounceTimer = null;
+                  const fresh = await apiRequest<PublicSitePayload>('/api/site', { authScope: 'none' });
+                  if (fresh.ok) applyPublicPayload(fresh);
+                }, 1500);
               }
             )
             .on(
               'postgres_changes',
-              { event: '*', schema: 'public', table: 'l7_wingo_results' },
-              async () => {
-                const fresh = await apiRequest<PublicSitePayload>('/api/site', { authScope: 'none' });
-                if (fresh.ok) applyPublicPayload(fresh);
+              { event: 'INSERT', schema: 'public', table: 'l7_wingo_results' },
+              (payload) => {
+                const r = payload?.new as Record<string, unknown> | undefined;
+                if (!r || !r.mode || !r.period || r.number === undefined) return;
+                const mode = String(r.mode) as WinGoMode;
+                if (!['30s', '1m', '3m', '5m'].includes(mode)) return;
+                const num = Number(r.number);
+                if (!Number.isFinite(num) || num < 0 || num > 9) return;
+                const fallbackColors: ('green' | 'red' | 'violet')[] =
+                  num === 0
+                    ? ['red', 'violet']
+                    : num === 5
+                      ? ['green', 'violet']
+                      : num % 2 === 1
+                        ? ['green']
+                        : ['red'];
+                const result: WinGoResult = {
+                  period: String(r.period),
+                  number: num,
+                  size: r.size === 'Big' || r.size === 'Small' ? r.size : num >= 5 ? 'Big' : 'Small',
+                  colors: Array.isArray(r.colors)
+                    ? (r.colors as ('green' | 'red' | 'violet')[])
+                    : fallbackColors,
+                  timestamp: r.created_at
+                    ? new Date(String(r.created_at)).toLocaleTimeString()
+                    : new Date().toLocaleTimeString(),
+                };
+                setRecentServerWingoResults((prev) => ({
+                  ...prev,
+                  [mode]: [
+                    result,
+                    ...(prev[mode] || []).filter((item) => item.period !== result.period),
+                  ].slice(0, 50),
+                }));
               }
             )
             .subscribe();
           supaCleanup = () => {
+            if (siteDebounceTimer !== null) window.clearTimeout(siteDebounceTimer);
             supa.removeChannel(ch);
           };
         }
@@ -669,7 +714,7 @@ export const PlatformProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         markUserActive();
         void refreshSessionUser();
       }
-    }, 5000);
+    }, 30_000);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {

@@ -91,7 +91,10 @@ export async function apiRequest<T = Record<string, unknown>>(
       return {
         ok: false,
         status: res.status,
-        error: `Server returned status ${res.status}`,
+        error:
+          res.status === 429
+            ? 'Server daily request limit reached (429). Please redeploy the updated build or try again shortly.'
+            : `Server returned status ${res.status}`,
       } as T & { ok?: boolean; error?: string; status?: number };
     }
 

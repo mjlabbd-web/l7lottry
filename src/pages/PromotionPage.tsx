@@ -88,10 +88,12 @@ export const PromotionPage: React.FC = () => {
 
   useEffect(() => {
     void fetchSummary(false);
-    // Live poll every 8s + immediate sync whenever SSE l7:user-sync or tab focus fires
+    // Live poll every 45s (visible tabs only) + immediate sync whenever SSE l7:user-sync or tab focus fires
     const pollId = window.setInterval(() => {
-      void fetchSummary(true);
-    }, 8000);
+      if (document.visibilityState === 'visible') {
+        void fetchSummary(true);
+      }
+    }, 45_000);
     const onLiveSync = () => void fetchSummary(true);
     const onFocus = () => void fetchSummary(true);
     window.addEventListener('l7:user-sync', onLiveSync);

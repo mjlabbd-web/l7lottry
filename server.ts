@@ -1490,6 +1490,7 @@ async function startServer() {
       supabaseUrl: SUPABASE_URL && SUPABASE_ANON_KEY ? SUPABASE_URL : '',
       supabaseAnonKey: SUPABASE_URL && SUPABASE_ANON_KEY ? SUPABASE_ANON_KEY : '',
       realtimeMode: HAS_SUPABASE ? 'supabase' : 'local-realtime',
+      sseEnabled: true,
     });
   });
 

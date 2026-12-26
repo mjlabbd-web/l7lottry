@@ -122,7 +122,9 @@ export const HomeLiveBoards: React.FC = () => {
       }
     };
     void load();
-    const poll = window.setInterval(() => void load(), 15_000);
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, 60_000);
     return () => {
       active = false;
       window.clearInterval(poll);
