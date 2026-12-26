@@ -14,9 +14,11 @@ import {
   ArrowDownCircle,
   ArrowUpCircle,
   LogIn,
+  Share,
 } from 'lucide-react';
 import { BrandLogo } from './BrandIllustrations';
 import { usePlatform } from '../context/PlatformContext';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { ModalSheet } from './ModalSheet';
 
 interface AppShellProps {
@@ -25,6 +27,7 @@ interface AppShellProps {
   headerTitle?: string;
   headerRight?: React.ReactNode;
   hideTopActions?: boolean;
+  showAppDownload?: boolean;
 }
 
 /* User's Exact Cropped 3D Glossy Bottom Nav Icons from provided design */
@@ -84,11 +87,70 @@ export const AppShell: React.FC<AppShellProps> = ({
   headerTitle,
   headerRight,
   hideTopActions = false,
+  showAppDownload = false,
 }) => {
   const navigate = useNavigate();
   const { user, balance, showToast } = usePlatform();
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [notifOpen, setNotifOpen] = useState(false);
   const [downloadOpen, setDownloadOpen] = useState(false);
+  const [dlPhase, setDlPhase] = useState<'downloading' | 'ready' | 'installed'>('downloading');
+  const [dlProgress, setDlProgress] = useState(0);
+  const dlTimerRef = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (dlTimerRef.current) window.clearInterval(dlTimerRef.current);
+    };
+  }, []);
+
+  const triggerNativeInstall = async () => {
+    if (!isInstallable) return;
+    const outcome = await install();
+    if (outcome === 'accepted') {
+      setDlPhase('installed');
+      showToast('App installed! Open a9pay from your home screen.', 'success');
+      window.setTimeout(() => setDownloadOpen(false), 1200);
+    }
+  };
+
+  const handleAppDownloadClick = () => {
+    if (dlTimerRef.current) {
+      window.clearInterval(dlTimerRef.current);
+      dlTimerRef.current = null;
+    }
+    setDownloadOpen(true);
+    setDlPhase('downloading');
+    setDlProgress(12);
+
+    // Pre-warm manifest, service worker & icons silently while progress animates
+    try {
+      if ('serviceWorker' in navigator) {
+        void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+      }
+      void Promise.allSettled([
+        fetch('/manifest.webmanifest', { cache: 'reload' }),
+        fetch('/pwa-192x192.png'),
+        fetch('/pwa-512x512.png'),
+        fetch('/apple-touch-icon.png'),
+      ]);
+    } catch {
+      // ignore prefetch errors
+    }
+
+    let pct = 12;
+    dlTimerRef.current = window.setInterval(() => {
+      pct = Math.min(100, pct + (pct < 70 ? 22 : 18));
+      setDlProgress(pct);
+      if (pct >= 100) {
+        if (dlTimerRef.current) {
+          window.clearInterval(dlTimerRef.current);
+          dlTimerRef.current = null;
+        }
+        setDlPhase('ready');
+      }
+    }, 150);
+  };
 
   const navItems = [
     { to: '/', label: 'Home', icon: Home, dockIcon: <DockHomeIcon /> },
@@ -251,7 +313,7 @@ export const AppShell: React.FC<AppShellProps> = ({
                 </button>
               </div>
 
-              {!hideTopActions && (
+              {!hideTopActions ? (
                 <div className="flex items-center justify-end gap-1">
                   <button
                     type="button"
@@ -278,7 +340,19 @@ export const AppShell: React.FC<AppShellProps> = ({
                     <Headphones className="w-[18px] h-[18px]" />
                   </button>
                 </div>
-              )}
+              ) : showAppDownload ? (
+                <button
+                  type="button"
+                  onClick={handleAppDownloadClick}
+                  aria-label="App Download"
+                  className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-gradient-to-b from-[#FF2E43] via-[#E60012] to-[#B80012] border-2 border-[#FFD13B] px-3.5 py-1.5 text-[12px] font-black text-white tracking-tight shadow-[0_0_12px_rgba(255,209,59,0.55),0_2px_8px_rgba(0,0,0,0.35)] hover:brightness-110 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+                >
+                  <span className="w-5 h-5 rounded-full bg-[#FFD13B] text-[#061852] flex items-center justify-center shrink-0 shadow-xs">
+                    <Download className="w-3.5 h-3.5 stroke-[3]" />
+                  </span>
+                  <span>{isInstalled ? 'Get App' : 'App Download'}</span>
+                </button>
+              ) : null}
             </div>
           </header>
         )}
@@ -416,25 +490,132 @@ export const AppShell: React.FC<AppShellProps> = ({
         </div>
       </ModalSheet>
 
-      {/* Download Sheet */}
-      <ModalSheet open={downloadOpen} onClose={() => setDownloadOpen(false)} title="LOTTERY7 Mobile Web App" tone="light">
-        <div className="space-y-3 text-center">
-          <div className="mx-auto w-14 h-14 rounded-2xl coral-gradient flex items-center justify-center text-white shadow-md">
-            <Download className="w-7 h-7" />
+      {/* App Download / Auto-Install Sheet */}
+      <ModalSheet
+        open={downloadOpen}
+        onClose={() => {
+          if (dlTimerRef.current) {
+            window.clearInterval(dlTimerRef.current);
+            dlTimerRef.current = null;
+          }
+          setDownloadOpen(false);
+        }}
+        title="a9pay App Download"
+        tone="light"
+      >
+        <div className="space-y-4 text-center">
+          <div className="relative mx-auto w-16 h-16">
+            <img
+              src="/pwa-192x192.png"
+              alt="a9pay App Icon"
+              className="w-16 h-16 rounded-2xl shadow-md border-2 border-[#FFD13B] object-cover"
+            />
+            {dlPhase === 'downloading' && (
+              <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#E60012] border-2 border-white text-white flex items-center justify-center shadow-sm">
+                <Download className="w-3 h-3 animate-bounce" />
+              </span>
+            )}
           </div>
-          <p className="text-sm font-bold text-[#0B1F5C]">Add LOTTERY7 to Desktop / Home</p>
-          <p className="text-xs text-slate-600">
-            Install LOTTERY7 for fast access to WinGo, K3, 5D Win, TRX Win, and Wallet.
-          </p>
+
+          {dlPhase === 'downloading' && (
+            <div className="space-y-2.5">
+              <div className="text-sm font-extrabold text-[#061852]">
+                Downloading a9pay App... {dlProgress}%
+              </div>
+              <div className="w-full h-3 rounded-full bg-slate-200 overflow-hidden p-0.5">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#FF1A2D] via-[#E60012] to-[#061852] transition-all duration-150"
+                  style={{ width: `${dlProgress}%` }}
+                />
+              </div>
+              <p className="text-xs text-slate-500">
+                Preparing verified app package for your device...
+              </p>
+            </div>
+          )}
+
+          {dlPhase === 'installed' && (
+            <div className="space-y-2">
+              <div className="text-sm font-extrabold text-emerald-600">
+                App Installed Successfully!
+              </div>
+              <p className="text-xs text-slate-600">
+                Open <strong>a9pay</strong> directly from your phone home screen.
+              </p>
+            </div>
+          )}
+
+          {dlPhase === 'ready' && (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <div className="text-sm font-extrabold text-[#061852]">
+                  Download Complete — Ready to Install
+                </div>
+                <p className="text-xs text-slate-600">
+                  Tap <strong>Install App</strong> below to add a9pay to your phone with zero warnings.
+                </p>
+              </div>
+
+              {isInstallable ? (
+                <button
+                  type="button"
+                  onClick={() => void triggerNativeInstall()}
+                  className="w-full py-3 rounded-full l7-cta-gradient text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-md active:scale-95 transition cursor-pointer"
+                >
+                  <Download className="w-4 h-4 text-[#FFD13B]" />
+                  <span>Install App</span>
+                </button>
+              ) : isIOS ? (
+                <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3 text-left text-xs text-[#0B1F5C] space-y-1.5">
+                  <div className="flex items-center gap-2 font-bold">
+                    <Share className="w-4 h-4 text-[#E60012] shrink-0" />
+                    <span>Tap to Install on iPhone / iPad:</span>
+                  </div>
+                  <p className="text-slate-600">
+                    1. Tap the <strong>Share</strong> icon in Safari.<br />
+                    2. Tap <strong>Add to Home Screen</strong> → <strong>Add</strong>.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="rounded-xl bg-[#F3F6FB] border border-slate-200 p-3 text-left text-xs text-[#0B1F5C] space-y-1.5">
+                    <div className="flex items-center gap-2 font-bold">
+                      <Download className="w-4 h-4 text-[#E60012] shrink-0" />
+                      <span>Tap Install Permission in Browser:</span>
+                    </div>
+                    <p className="text-slate-600">
+                      1. Tap browser menu (<strong>⋮</strong>) at the top right.<br />
+                      2. Tap <strong>Install app</strong> or <strong>Add to Home screen</strong> → <strong>Install</strong>.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDownloadOpen(false);
+                      showToast('Tap browser menu (⋮) → Install app to finish!', 'success');
+                    }}
+                    className="w-full py-2.5 rounded-full l7-cta-gradient text-white text-sm font-extrabold inline-flex items-center justify-center gap-2 shadow-md active:scale-95 transition cursor-pointer"
+                  >
+                    <Download className="w-4 h-4 text-[#FFD13B]" />
+                    <span>Install App</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => {
+              if (dlTimerRef.current) {
+                window.clearInterval(dlTimerRef.current);
+                dlTimerRef.current = null;
+              }
               setDownloadOpen(false);
-              showToast('LOTTERY7 shortcut ready! Use browser menu -> Add to Home Screen.', 'success');
             }}
-            className="w-full py-2.5 rounded-full l7-cta-gradient text-white text-sm font-semibold cursor-pointer"
+            className="w-full py-2 rounded-full bg-slate-100 text-[#061852] text-xs font-bold hover:bg-slate-200 cursor-pointer"
           >
-            Add to Desktop
+            Close
           </button>
         </div>
       </ModalSheet>

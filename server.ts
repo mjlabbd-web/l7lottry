@@ -1760,7 +1760,48 @@ async function startServer() {
     }
   }
 
-  // Real-time background settlement every 2s so bets settle instantly even if user leaves game or closes tab!
+  const WINGO_BET_RETENTION_MS = 24 * 60 * 60 * 1000;
+  let lastWingoBetPruneMs = 0;
+
+  function isExpiredWingoBet(bet: StoredBet, nowMs = Date.now()): boolean {
+    if (bet.status === 'Pending') return false;
+    if (parseLotteryGamePrefix(bet.selection)) return false;
+    const tsMs = parseBetTimestampMs(bet.timestamp);
+    if (!Number.isFinite(tsMs)) return false;
+    return nowMs - tsMs >= WINGO_BET_RETENTION_MS;
+  }
+
+  function pruneExpiredWingoBets(force = false) {
+    const nowMs = Date.now();
+    if (!force && nowMs - lastWingoBetPruneMs < 10 * 60 * 1000) return;
+    lastWingoBetPruneMs = nowMs;
+
+    const beforeLen = store.bets.length;
+    store.bets = store.bets.filter((b) => !isExpiredWingoBet(b, nowMs));
+    if (store.bets.length !== beforeLen) {
+      scheduleLocalSave();
+      broadcastAdminRefresh();
+    }
+
+    if (supabaseAdmin) {
+      const cutoffIso = new Date(nowMs - WINGO_BET_RETENTION_MS).toISOString();
+      void supabaseAdmin
+        .from('l7_bets')
+        .delete()
+        .neq('status', 'Pending')
+        .not('selection', 'ilike', 'K3:%')
+        .not('selection', 'ilike', '5D:%')
+        .not('selection', 'ilike', 'TRX:%')
+        .lt('created_at', cutoffIso)
+        .then(
+          () => {},
+          () => {}
+        );
+    }
+  }
+
+  // Real-time background settlement every 2s + 24h WinGo betting history cleanup hourly
+  pruneExpiredWingoBets(true);
   setInterval(() => {
     try {
       settleAllOverduePendingBets();
@@ -1768,6 +1809,13 @@ async function startServer() {
       console.warn('Overdue bet settlement error:', err);
     }
   }, 2000);
+  setInterval(() => {
+    try {
+      pruneExpiredWingoBets(true);
+    } catch (err) {
+      console.warn('WinGo bet history cleanup error:', err);
+    }
+  }, 60 * 60 * 1000);
 
   app.get('/api/lottery/result', (req, res) => {
     const game = String(req.query.game || '') as LotteryGameType;
@@ -1808,8 +1856,11 @@ async function startServer() {
     const u = auth.user;
     // Settle any finished WinGo / K3 / 5D / TRX bets immediately before returning balance & history
     settleAllOverduePendingBets(u.id);
+    pruneExpiredWingoBets();
     const userTxs = store.transactions.filter((t) => t.userId === u.id).slice(0, 100);
-    const userBets = store.bets.filter((b) => b.userId === u.id).slice(0, 100);
+    const userBets = store.bets
+      .filter((b) => b.userId === u.id && !isExpiredWingoBet(b))
+      .slice(0, 100);
     res.json({
       ok: true,
       user: toSafeUser(u),
@@ -2003,7 +2054,7 @@ async function startServer() {
       user: toSafeUser(user),
       token,
       transactions: store.transactions.filter((t) => t.userId === user.id).slice(0, 100),
-      bets: store.bets.filter((b) => b.userId === user.id).slice(0, 100),
+      bets: store.bets.filter((b) => b.userId === user.id && !isExpiredWingoBet(b)).slice(0, 100),
     });
   });
 
@@ -3109,7 +3160,7 @@ async function startServer() {
       user: toSafeUser(user),
       token,
       transactions: store.transactions.filter((t) => t.userId === user.id).slice(0, 100),
-      bets: store.bets.filter((b) => b.userId === user.id).slice(0, 100),
+      bets: store.bets.filter((b) => b.userId === user.id && !isExpiredWingoBet(b)).slice(0, 100),
     });
   });
 

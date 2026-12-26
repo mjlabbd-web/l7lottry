@@ -262,7 +262,7 @@ export const HomePage: React.FC = () => {
   );
 
   return (
-    <AppShell hideTopActions>
+    <AppShell hideTopActions showAppDownload>
       <div className="px-2.5 pt-2.5 pb-6 space-y-3 bg-[#F3F6FB]">
         {/* Top Hero Banner Carousel (8 Banners, 3s Auto-Slide + Hand Swipe) */}
         <div className="space-y-2.5">

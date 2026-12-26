@@ -780,6 +780,41 @@ async function setStateKey(supa: SupabaseClient, key: string, value: unknown): P
 }
 
 const WORKER_DHAKA_OFFSET_MS = 6 * 3600 * 1000;
+const WINGO_BET_RETENTION_MS = 24 * 60 * 60 * 1000;
+let lastWingoBetPruneAt = 0;
+
+function isExpiredWingoBetW(row: {
+  status?: unknown;
+  selection?: unknown;
+  created_at?: unknown;
+}, nowMs = Date.now()): boolean {
+  if (String(row.status || '') === 'Pending') return false;
+  const sel = String(row.selection || '').toUpperCase();
+  if (sel.startsWith('K3:') || sel.startsWith('5D:') || sel.startsWith('TRX:')) return false;
+  const ms = Date.parse(String(row.created_at || ''));
+  if (!Number.isFinite(ms)) return false;
+  return nowMs - ms >= WINGO_BET_RETENTION_MS;
+}
+
+async function pruneExpiredWingoBetsW(supa: SupabaseClient | null, force = false): Promise<void> {
+  if (!supa) return;
+  const nowMs = Date.now();
+  if (!force && nowMs - lastWingoBetPruneAt < 15 * 60 * 1000) return;
+  lastWingoBetPruneAt = nowMs;
+  try {
+    const cutoffIso = new Date(nowMs - WINGO_BET_RETENTION_MS).toISOString();
+    await supa
+      .from('l7_bets')
+      .delete()
+      .neq('status', 'Pending')
+      .not('selection', 'ilike', 'K3:%')
+      .not('selection', 'ilike', '5D:%')
+      .not('selection', 'ilike', 'TRX:%')
+      .lt('created_at', cutoffIso);
+  } catch {
+    // ignore cleanup failure so user traffic is never interrupted
+  }
+}
 const WORKER_MODE_DURATION_SEC: Record<WinGoMode, number> = {
   '30s': 30,
   '1m': 60,
@@ -1490,6 +1525,7 @@ export default {
         return json({ ok: true, user: null, transactions: [], bets: [] });
       }
       const didSettle = await settleOverdueBetsW(supa, auth.user.id);
+      await pruneExpiredWingoBetsW(supa);
       const latestUser = didSettle
         ? ((await supa.from('l7_users').select('*').eq('id', auth.user.id).maybeSingle()).data as UserRow | null) || auth.user
         : auth.user;
@@ -1523,17 +1559,19 @@ export default {
           note: t.note || '',
           remark: t.remark || extractAdminNote(t.note) || '',
         })),
-        bets: (betRes.data || []).map((b) => ({
-          id: b.id,
-          mode: b.mode,
-          period: b.period,
-          selection: b.selection,
-          multiplier: Number(b.multiplier),
-          amount: Number(b.amount),
-          status: b.status,
-          payout: Number(b.payout),
-          timestamp: formatTs(b.created_at),
-        })),
+        bets: (betRes.data || [])
+          .filter((b) => !isExpiredWingoBetW(b))
+          .map((b) => ({
+            id: b.id,
+            mode: b.mode,
+            period: b.period,
+            selection: b.selection,
+            multiplier: Number(b.multiplier),
+            amount: Number(b.amount),
+            status: b.status,
+            payout: Number(b.payout),
+            timestamp: formatTs(b.created_at),
+          })),
       });
     }
 
@@ -1775,7 +1813,9 @@ export default {
             note: t.note || '',
             remark: t.remark || extractAdminNote(t.note) || '',
           })),
-          bets: (betRes.data || []).map((b) => ({
+          bets: (betRes.data || [])
+            .filter((b) => !isExpiredWingoBetW(b))
+            .map((b) => ({
             id: b.id,
             mode: b.mode,
             period: b.period,
@@ -2528,6 +2568,7 @@ export default {
 
       if (pathname === '/api/admin/overview' && request.method === 'GET') {
         await settleOverdueBetsW(supa);
+        await pruneExpiredWingoBetsW(supa);
         const [usersRes, txRes, betRes, siteRaw, wingoOverrides, lotteryOverrides, ipRegistry, crashControl, giftRaw, turnoverMap] = await Promise.all([
           supa.from('l7_users').select('*').order('created_at', { ascending: false }),
           supa.from('l7_transactions').select('*').order('created_at', { ascending: false }).limit(500),
@@ -2548,7 +2589,7 @@ export default {
         const users = (usersRes.data || []) as UserRow[];
         const userMap = new Map(users.map((u) => [u.id, u]));
         const txs = txRes.data || [];
-        const bets = betRes.data || [];
+        const bets = (betRes.data || []).filter((b) => !isExpiredWingoBetW(b));
 
         return json({
           ok: true,
@@ -2895,7 +2936,9 @@ export default {
                 note: t.note || '',
                 remark: t.remark || extractAdminNote(t.note) || '',
               })),
-              bets: (betRes.data || []).map((b) => ({
+              bets: (betRes.data || [])
+                .filter((b) => !isExpiredWingoBetW(b))
+                .map((b) => ({
                 id: b.id,
                 mode: b.mode,
                 period: b.period,
